@@ -8,7 +8,7 @@ use tract_onnx::prelude::*;
 
 use crate::accel;
 use crate::recycle;
-use crate::stft::BINS;
+use crate::stft::{BINS, HOP};
 
 const SPEC_SHAPE: [usize; 3] = [1, BINS, 2];
 
@@ -54,6 +54,27 @@ impl Model {
         }
         Ok(())
     }
+}
+
+/// The STFT window overlap the model was trained with, from the JSON file next to it.
+///
+/// Without that file or its `overlap` field it is `HOP`, the symmetric sine window.
+pub fn stft_overlap(model: &Path) -> Result<usize> {
+    let path = model.with_extension("json");
+    if !path.exists() {
+        return Ok(HOP);
+    }
+    let parse = || -> Result<usize> {
+        let description: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        let Some(field) = description.get("overlap") else {
+            return Ok(HOP);
+        };
+        let overlap = field.as_u64().map(|overlap| overlap as usize);
+        overlap
+            .filter(|overlap| (1..=HOP).contains(overlap))
+            .with_context(|| format!("overlap is {field}, expected an integer from 1 to {HOP}"))
+    };
+    parse().with_context(|| format!("cannot read model description {}", path.display()))
 }
 
 /// Returns the shape of `state`.

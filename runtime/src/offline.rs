@@ -6,7 +6,7 @@ use hound::{SampleFormat, WavReader, WavSpec, WavWriter};
 use crate::pipeline::Denoiser;
 use crate::stft::{HOP, SAMPLE_RATE};
 
-/// Writes as many samples as it reads; the output lags the input by one hop.
+/// Writes as many samples as it reads; the output lags the input by the window overlap.
 pub fn process(input: &Path, output: &Path, model: &Path) -> Result<()> {
     let mut samples =
         read_wav(input).with_context(|| format!("cannot read {}", input.display()))?;

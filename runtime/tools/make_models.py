@@ -81,7 +81,11 @@ def standin():
         shape = constant(f"past_shape{i}", [1, c_in, 2, freq])
         node("Reshape", [f"s{i}", shape], [f"past{i}"])
         node("Concat", [f"past{i}", f"x{i}"], [f"window{i}"], axis=2)
-        starts, ends, axes = constant(f"st{i}", [1]), constant(f"en{i}", [3]), constant(f"ax{i}", [2])
+        starts, ends, axes = (
+            constant(f"st{i}", [1]),
+            constant(f"en{i}", [3]),
+            constant(f"ax{i}", [2]),
+        )
         node("Slice", [f"window{i}", starts, ends, axes], [f"tail{i}"])
         node("Reshape", [f"tail{i}", constant(f"flat{i}", [1, -1])], [f"s{i}_out"])
         w = weight(f"conv{i}_w", (c_out, c_in, 3, 3), c_in * 9)

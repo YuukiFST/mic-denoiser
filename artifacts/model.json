@@ -1,7 +1,8 @@
 {
   "sample_rate": 48000,
   "hop": 480,
-  "output_delay_samples": 480,
+  "overlap": 240,
+  "output_delay_samples": 240,
   "state_size": 4449,
   "parameters": 157483,
   "opset": 17,
@@ -14,24 +15,25 @@
     "hidden": 64,
     "heads": 4,
     "blocks": 2,
-    "level_decay": 0.99
+    "level_decay": 0.99,
+    "overlap": 240
   },
-  "checkpoint": "runs/base/best.pt",
-  "checkpoint_step": 94000,
+  "checkpoint": "runs/lowlat240/best.pt",
+  "checkpoint_step": 36000,
   "vector_source": "real",
   "max_abs_errors": {
     "numpy_identity": 1.7881393432617188e-07,
     "torch_identity": 2.384185791015625e-07,
-    "torch_vs_numpy_spectrum": 7.62939453125e-06,
+    "torch_vs_numpy_spectrum": 1.0289251804351807e-05,
     "torch_vs_numpy_wave": 2.980232238769531e-07,
-    "random_sequence_vs_frames": 2.0116567611694336e-07,
-    "random_onnx_vs_torch": 8.698466444911901e-07,
-    "vector_sequence_vs_frames": 6.780028343200684e-07,
-    "vector_onnx_vs_torch": 2.980232238769531e-07
+    "random_sequence_vs_frames": 8.344650268554688e-07,
+    "random_onnx_vs_torch": 7.748603820800781e-07,
+    "vector_sequence_vs_frames": 5.066394805908203e-07,
+    "vector_onnx_vs_torch": 5.811452865600586e-07
   },
   "onnxruntime_single_thread": {
-    "median_ms": 0.3541,
-    "p10_ms": 0.352,
-    "p99_ms": 0.3721
+    "median_ms": 0.3525,
+    "p10_ms": 0.3232,
+    "p99_ms": 0.3759
   }
 }

@@ -1,8 +1,6 @@
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};
 use std::time::Duration;
 
-use crate::stft::{HOP, SAMPLE_RATE};
-
 /// Lock-free counters shared by the callbacks, the processing thread and the status line.
 ///
 /// Counts are totals since start; the `interval_*` fields restart at every status line.
@@ -50,11 +48,11 @@ impl Stats {
 
     /// Microphone-to-output delay of the hop just written, from the devices' own timestamps.
     ///
-    /// `unread` is captured audio still waiting, `queued` is audio waiting for playback.
-    pub fn record_latency(&self, unread: f64, queued: f64) {
-        let overlap_add_delay = HOP as f64 / SAMPLE_RATE as f64;
+    /// `unread` is captured audio still waiting, `denoising` is the lag of the model's output and
+    /// `queued` is audio waiting for playback, all in seconds.
+    pub fn record_latency(&self, unread: f64, denoising: f64, queued: f64) {
         let span = self.next_playback_ns.load(Relaxed) - self.captured_until_ns.load(Relaxed);
-        let waiting = ((unread + queued + overlap_add_delay) * 1e9) as i64;
+        let waiting = ((unread + denoising + queued) * 1e9) as i64;
         self.interval_latency_ns.fetch_add(span + waiting, Relaxed);
     }
 

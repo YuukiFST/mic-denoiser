@@ -17,7 +17,7 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-from denoiser.dsp import BINS, istft_aligned, stft_aligned
+from denoiser.dsp import BINS, SYMMETRIC_OVERLAP, istft_aligned, stft_aligned
 from denoiser.model.bands import analysis_matrix, band_centres, synthesis_matrix
 
 POWER_FLOOR = 1e-8
@@ -35,6 +35,7 @@ class ModelConfig:
     heads: int = 4
     blocks: int = 2
     level_decay: float = 0.99  # about 1 s at 100 frames per second
+    overlap: int = SYMMETRIC_OVERLAP  # samples two output frames share; the algorithmic delay
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -322,5 +323,6 @@ class SingleFrame(nn.Module):
 
 def enhance_wave(model: Denoiser, noisy: Tensor) -> Tensor:
     """Sequence mode on waves [B, T]; the output is time-aligned with the input."""
-    enhanced, _ = model(stft_aligned(noisy))
-    return istft_aligned(enhanced, noisy.shape[-1])
+    overlap = model.config.overlap
+    enhanced, _ = model(stft_aligned(noisy, overlap))
+    return istft_aligned(enhanced, noisy.shape[-1], overlap)

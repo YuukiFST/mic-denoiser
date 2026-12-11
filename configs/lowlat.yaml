@@ -1,0 +1,44 @@
+# Fine-tunes the base model for a 240-sample window overlap, which cuts the STFT delay from 20 to
+# 15 ms; this produced the model in artifacts/. With model.overlap=120 (12.5 ms) the same recipe,
+# extended to 100,000 steps, ended 0.52 dB SI-SDR below the base model.
+run_dir: runs/lowlat240
+init_from: runs/base/best.pt
+device: cuda
+
+model:
+  bands: 96
+  linear_bands: 40
+  filter_bins: 160
+  filter_order: 5
+  channels: 64
+  hidden: 64
+  heads: 4
+  blocks: 2
+  overlap: 240
+
+data:
+  source: real
+  batch_size: 32
+  segment_seconds: 3.0
+  num_workers: 6  # each one commits about 1.3 GB on Windows (the CUDA build of torch)
+  validation_workers: 1
+  seed: 1  # other training mixes than the base run saw; validation ignores it
+
+loss:
+  exponent: 0.3
+  complex_weight: 0.3
+  resolutions: [480, 2048]
+  l1_weight: 0.1
+  snr_weight: 0.01
+
+optimiser:
+  learning_rate: 1.0e-3
+  final_learning_rate: 1.0e-6
+  weight_decay: 0.01
+  warmup_steps: 500
+  max_steps: 40000
+  clip_norm: 1.0
+
+bf16: true
+log_every: 100
+validate_every: 2000

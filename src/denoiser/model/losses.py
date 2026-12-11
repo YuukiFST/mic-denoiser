@@ -1,7 +1,7 @@
 import torch
 from torch import Tensor, nn
 
-from denoiser.dsp import FRAME, HOP, sine_window
+from denoiser.dsp import FRAME, HOP, SYMMETRIC_OVERLAP, analysis_window
 
 RELATIVE_POWER_FLOOR = 1e-8  # keeps the compressed gradient finite when the target is silent
 SCALE_FLOOR = 1e-4
@@ -39,7 +39,7 @@ class DenoisingLoss(nn.Module):
         for size, _ in self.framings:
             window = torch.hann_window(size)
             if size == FRAME:
-                window = torch.from_numpy(sine_window()).float()
+                window = torch.from_numpy(analysis_window(SYMMETRIC_OVERLAP)).float()
             self.register_buffer(f"window_{size}", window / window.norm(), persistent=False)
 
     def _distance(self, enhanced: Tensor, clean: Tensor, size: int, hop: int) -> Tensor:

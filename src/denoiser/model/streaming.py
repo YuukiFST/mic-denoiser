@@ -1,13 +1,24 @@
 """Single-frame engines that plug into `dsp.stream_wave`."""
 
 import copy
+import json
 from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
 import torch
 
+from denoiser.dsp import SYMMETRIC_OVERLAP
 from denoiser.model.network import Denoiser, SingleFrame
+
+
+def exported_overlap(model: Path) -> int:
+    """The window overlap the model was trained with, from the model.json next to it."""
+    description = model.with_suffix(".json")
+    if not description.exists():
+        return SYMMETRIC_OVERLAP
+    fields = json.loads(description.read_text(encoding="utf-8"))
+    return fields.get("overlap", SYMMETRIC_OVERLAP)
 
 
 def single_frame_model(model: Denoiser) -> SingleFrame:

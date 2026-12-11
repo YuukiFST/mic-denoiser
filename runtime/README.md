@@ -31,14 +31,16 @@ A device missing from `devices` may be disabled in the Windows sound settings.
 
 `--mix` blends the enhanced signal with the original: 0.9 leaves at least a tenth of the original, so noise drops by 20 dB at most.
 
-`process` reads 48 kHz mono and its output lags the input by 480 samples.
+`process` reads 48 kHz mono and its output lags the input by the window overlap, the `overlap` field of the `model.json` next to the model: 480 samples when there is none.
+Copy a model together with that file.
 
 ## Status line
 
 `run` prints one line every five seconds.
 The frame count, average and worst time per frame (STFT, model, inverse STFT) and latency cover that interval; the other fields count from the start.
 
-- `latency`: microphone to output, the model's 20 ms included, computed from the devices' timestamps.
+- `latency`: microphone to output, computed from the devices' timestamps; it includes the model's 15 ms: a 10 ms hop plus the window overlap of the model in `artifacts`, 240 samples.
+  An older model without an `overlap` field takes 20 ms.
   It varies by several milliseconds between launches, and part of that is not real: the Voicemeeter driver's clock can start with an error of up to 6.5 ms, so compare medians of many launches.
   It also depends on when the first program opened the microphone, which sets how late Windows hands out its audio.
   It ends where the output device's clock says a sample plays: what Voicemeeter and the app that records from it add comes on top, and so does any delay inside the microphone that its driver does not report.

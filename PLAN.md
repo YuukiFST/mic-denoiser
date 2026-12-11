@@ -10,7 +10,8 @@ The owner's room-noise recordings are the key ingredient: they are oversampled a
 
 ## Targets
 
-- Audio: 48 kHz mono, causal, total algorithmic latency at most 20 ms (the STFT window), no lookahead frames.
+- Audio: 48 kHz mono, causal, total algorithmic latency at most 20 ms (one hop plus the window overlap, Contract 1), no lookahead frames.
+  The model in `artifacts/` uses an overlap of 240 samples: 15 ms.
 - CPU: at most 0.5 ms of single-thread inference per 10 ms frame on a Ryzen 5 5500 (real-time factor 0.05), measured in the runtime, STFT included.
 - RAM: runtime process at most 60 MB resident.
 - Model size: at most 500k parameters.
@@ -34,10 +35,13 @@ Nobody commits; the planner handles git.
 ## Contract 1: STFT (shared by Python and Rust)
 
 - Sample rate 48000 Hz, frame length `N = 960`, hop `H = 480`, 481 bins.
-- Window, analysis and synthesis: `w[n] = sin(pi * (n + 0.5) / N)`, `n = 0..N-1`.
-- Analysis of frame `t`: samples `x[t*H : t*H + N] * w`, unnormalised real FFT (numpy `rfft` convention). The stream is primed with `N - H` zeros, so frame `t` ends at input sample `(t+1)*H`.
-- Synthesis: inverse real FFT with `1/N` scaling, times `w`, overlap-add with hop `H`. Each call emits `H` samples.
-- With this window the chain analysis then synthesis is an identity delayed by `N - H = 480` samples.
+- Overlap `L`, 1 to 480: the number of samples two output frames share, read from the `overlap` field of `model.json` (480 when the field or the file is absent).
+- Analysis window, `n = 0..N-1`: `a[n] = sin(pi/2 * (n + 0.5) / (N-L))` for `n < N-L`, then `a[n] = cos(pi/2 * (n - (N-L) + 0.5) / L)`.
+- Product window `p`, non-zero only on the last `H + L` samples of the frame: a `sin^2` rise over `L` samples, 1 for `H - L` samples, a `cos^2` fall over `L` samples. Copies one hop apart sum to 1.
+- Synthesis window: `s[n] = p[n] / a[n]` on that support, 0 elsewhere. `L = 480` makes both windows the symmetric sine window `sin(pi * (n + 0.5) / N)`.
+- Analysis of frame `t`: samples `x[t*H : t*H + N] * a`, unnormalised real FFT (numpy `rfft` convention). The stream is primed with `N - H` zeros, so frame `t` ends at input sample `(t+1)*H`.
+- Synthesis: inverse real FFT with `1/N` scaling, times `s`, overlap-add with hop `H`. Each call emits `H` samples, the frame's samples `N-H-L` to `N-L`.
+- The chain analysis then synthesis is an identity delayed by `L` samples.
 
 ## Contract 2: streaming ONNX model
 
@@ -52,7 +56,8 @@ One call per frame, all tensors float32, batch fixed to 1.
 
 `S` is static and read from the model's input shape.
 Feature extraction (band energies, normalisation, compression) lives inside the ONNX graph, so the runtime only does STFT, inference and inverse STFT.
-The exported file is `artifacts/model.onnx`, opset chosen by the model agent and stated in `artifacts/model.json` together with `S`, parameter count and sample rate.
+The exported file is `artifacts/model.onnx`, opset chosen by the model agent and stated in `artifacts/model.json` together with `S`, parameter count, sample rate and the window `overlap` the model was trained with.
+`model.json` stays next to the model under the same base name: with the wrong overlap the model sees spectra it was not trained on.
 
 ## Contract 3: golden test vectors
 

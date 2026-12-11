@@ -16,7 +16,7 @@ import onnxruntime as ort
 import soundfile
 import torch
 
-from denoiser.dsp import BINS, DELAY, HOP, SAMPLE_RATE, StreamingStft, istft, stft, stream_wave
+from denoiser.dsp import BINS, HOP, SAMPLE_RATE, StreamingStft, istft, stft, stream_wave
 from denoiser.evaluate import read_mono
 from denoiser.model import Denoiser
 from denoiser.model.checkpoint import load_model
@@ -69,17 +69,17 @@ def write_onnx(model: Denoiser, path: Path) -> None:
     onnx.save(graph, path)
 
 
-def check_stft(noisy: np.ndarray) -> dict[str, float]:
-    """Contract 1: identity delayed by DELAY samples, and the torch and numpy versions agree."""
-    spectrum = stft(torch.from_numpy(noisy)[None])
-    transform = StreamingStft()
+def check_stft(noisy: np.ndarray, overlap: int) -> dict[str, float]:
+    """Contract 1: identity delayed by `overlap` samples, and the torch and numpy versions agree."""
+    spectrum = stft(torch.from_numpy(noisy)[None], overlap)
+    transform = StreamingStft(overlap)
     hops = noisy[: len(noisy) // HOP * HOP].reshape(-1, HOP)
     numpy_spectrum = np.stack([transform.analyse(hop) for hop in hops])
-    streamed = stream_wave(noisy, lambda frame: frame)
-    batched = istft(spectrum)[0].numpy()
+    streamed = stream_wave(noisy, lambda frame: frame, overlap)
+    batched = istft(spectrum, overlap)[0].numpy()
     return {
-        "numpy_identity": _expect_close("numpy STFT", streamed[DELAY:], noisy[:-DELAY]),
-        "torch_identity": _expect_close("torch STFT", batched[DELAY:], noisy[:-DELAY]),
+        "numpy_identity": _expect_close("numpy STFT", streamed[overlap:], noisy[:-overlap]),
+        "torch_identity": _expect_close("torch STFT", batched[overlap:], noisy[:-overlap]),
         "torch_vs_numpy_spectrum": _expect_close("spectra", spectrum[0].numpy(), numpy_spectrum),
         "torch_vs_numpy_wave": _expect_close("waves", batched, streamed),
     }
@@ -91,10 +91,11 @@ def check_equivalence(model: Denoiser, path: Path, noisy: np.ndarray) -> dict[st
     Random input is compared as spectra. The vector is compared as audio: the spectrum of loud
     speech is unnormalised, so float32 rounding alone comes close to an absolute tolerance.
     """
+    overlap = model.config.overlap
     random = np.random.default_rng(0).normal(0, 0.1, SAMPLE_RATE * 3).astype(np.float32)
     errors = {}
     for name, wave in (("random", random), ("vector", noisy)):
-        spectrum = stft(torch.from_numpy(wave)[None])
+        spectrum = stft(torch.from_numpy(wave)[None], overlap)
         with torch.inference_mode():
             sequence = model.cpu().eval()(spectrum)[0][0].numpy()
         frames = spectrum[0].numpy()
@@ -103,7 +104,7 @@ def check_equivalence(model: Denoiser, path: Path, noisy: np.ndarray) -> dict[st
         onnx_frames = np.stack([onnx_step(frame) for frame in frames])
         if name == "vector":
             sequence, torch_frames, onnx_frames = (
-                istft(torch.from_numpy(spectra)[None])[0].numpy()
+                istft(torch.from_numpy(spectra)[None], overlap)[0].numpy()
                 for spectra in (sequence, torch_frames, onnx_frames)
             )
         errors[f"{name}_sequence_vs_frames"] = _expect_close(name, torch_frames, sequence)
@@ -111,8 +112,8 @@ def check_equivalence(model: Denoiser, path: Path, noisy: np.ndarray) -> dict[st
     return errors
 
 
-def time_per_frame(path: Path, noisy: np.ndarray) -> dict[str, float]:
-    frames = stft(torch.from_numpy(noisy)[None])[0].numpy()
+def time_per_frame(path: Path, noisy: np.ndarray, overlap: int) -> dict[str, float]:
+    frames = stft(torch.from_numpy(noisy)[None], overlap)[0].numpy()
     step = OnnxStep(path)
     durations = []
     for i in range(WARMUP_FRAMES + TIMED_FRAMES):
@@ -154,14 +155,16 @@ def main() -> None:
         vectors / "noisy.wav", vector_input(arguments.source), SAMPLE_RATE, subtype="FLOAT"
     )
     noisy = read_mono(vectors / "noisy.wav")
-    errors = check_stft(noisy) | check_equivalence(model, path, noisy)
-    enhanced = stream_wave(noisy, OnnxStep(path))
+    overlap = model.config.overlap
+    errors = check_stft(noisy, overlap) | check_equivalence(model, path, noisy)
+    enhanced = stream_wave(noisy, OnnxStep(path), overlap)
     soundfile.write(vectors / "enhanced_ref.wav", enhanced, SAMPLE_RATE, subtype="FLOAT")
 
     report = {
         "sample_rate": SAMPLE_RATE,
         "hop": HOP,
-        "output_delay_samples": DELAY,
+        "overlap": overlap,
+        "output_delay_samples": overlap,
         "state_size": model.state_size,
         "parameters": sum(p.numel() for p in model.parameters()),
         "opset": OPSET,
@@ -170,7 +173,7 @@ def main() -> None:
         "checkpoint_step": checkpoint["step"],
         "vector_source": resolve_source(arguments.source),
         "max_abs_errors": errors,
-        "onnxruntime_single_thread": time_per_frame(path, noisy),
+        "onnxruntime_single_thread": time_per_frame(path, noisy, overlap),
     }
     text = json.dumps(report, indent=2)
     (arguments.output / "model.json").write_text(text + "\n", encoding="utf-8")

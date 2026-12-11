@@ -25,10 +25,10 @@ Every option is in [runtime/README.md](runtime/README.md).
 | --- | --- |
 | Processing per 10 ms frame, live | 0.17 ms |
 | CPU of the live process | about 2% of one core |
-| Microphone to output device | 33 to 42 ms, lower when another program already holds the microphone |
+| Microphone to output device | 25 to 29 ms over 12 launches, 15 ms of it in the model; it varies with when the microphone was first opened |
 | Private memory | 11 MB |
-| SI-SDR on 280 held-out mixtures | 16.7 dB to 22.9 dB |
-| STOI on the same mixtures | 0.884 to 0.924 |
+| SI-SDR on 280 held-out mixtures | 16.7 dB to 22.6 dB |
+| STOI on the same mixtures | 0.884 to 0.921 |
 
 Current numbers and their history are in `.perf/baselines.json`; `node .perf/bin/ratchet.mjs measure` followed by `check` re-measures them and fails when one gets worse.
 
@@ -44,6 +44,14 @@ uv run python -m denoiser.data.record_noise --minutes 20     # stay silent, let 
 uv run python -m denoiser.train configs/base.yaml --set data.source=real optimiser.max_steps=100000
 uv run python -m denoiser.evaluate runs/base/best.pt --source real --output runs/base/scores.json
 uv run python -m denoiser.export runs/base/best.pt --source real
+```
+
+The model in `artifacts/` is then fine-tuned for a shorter window overlap, which takes 5 ms off the latency for 0.3 dB of SI-SDR:
+
+```powershell
+uv run python -m denoiser.train configs/lowlat.yaml
+uv run python -m denoiser.evaluate runs/lowlat240/best.pt --source real --output runs/lowlat240/scores.json
+uv run python -m denoiser.export runs/lowlat240/best.pt --source real
 ```
 
 The room recordings are mixed into about half of the training examples, which is what specialises the model; public noise covers what was not recorded.

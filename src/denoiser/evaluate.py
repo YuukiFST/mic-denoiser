@@ -16,12 +16,12 @@ import soxr
 import torch
 from pystoi import stoi
 
-from denoiser.dsp import DELAY, SAMPLE_RATE, stream_wave
+from denoiser.dsp import SAMPLE_RATE, stream_wave
 from denoiser.model import Denoiser, enhance_wave
 from denoiser.model.checkpoint import load_model
 from denoiser.model.data_source import open_loader, resolve_source
 from denoiser.model.metrics import CLEAN_INPUT_SNR_DB, attenuation, is_speech, si_sdr, snr
-from denoiser.model.streaming import OnnxStep, TorchStep
+from denoiser.model.streaming import OnnxStep, TorchStep, exported_overlap
 
 CLEAN_INPUT = "clean input"
 SNR_BUCKETS = [
@@ -43,13 +43,13 @@ def read_mono(path: Path) -> np.ndarray:
 
 def enhance_file(model_path: Path, source: Path, target: Path) -> None:
     """The streaming delay is removed, so the two files line up."""
-    step = (
-        OnnxStep(model_path)
-        if model_path.suffix == ".onnx"
-        else TorchStep(load_model(model_path)[0])
-    )
+    if model_path.suffix == ".onnx":
+        step, overlap = OnnxStep(model_path), exported_overlap(model_path)
+    else:
+        model, _ = load_model(model_path)
+        step, overlap = TorchStep(model), model.config.overlap
     noisy = read_mono(source)
-    enhanced = stream_wave(np.pad(noisy, (0, DELAY)), step)[DELAY:]
+    enhanced = stream_wave(np.pad(noisy, (0, overlap)), step, overlap)[overlap:]
     soundfile.write(target, enhanced, SAMPLE_RATE, subtype="FLOAT")
 
 

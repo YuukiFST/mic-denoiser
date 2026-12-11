@@ -1,31 +1,43 @@
 //! `denoise-rt process` against the contracts in `PLAN.md`.
 
 use std::env;
+use std::fs;
 use std::io::{Write, stderr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use hound::{SampleFormat, WavReader, WavSpec, WavWriter};
 
-const DELAY: usize = 480;
+const HOP: usize = 480;
 
-/// Contract 1: with an identity model the chain returns its input 480 samples later.
+/// Contract 1: with an identity model the chain returns its input one window overlap later.
 #[test]
-fn identity_model_delays_input_by_one_hop() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let (input, output) = (dir.join("identity_in.wav"), dir.join("identity_out.wav"));
-    let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/identity.onnx");
+fn identity_model_delays_input_by_the_window_overlap() {
+    assert_identity_after("default", "{}", 480);
+    assert_identity_after("overlap_480", r#"{"overlap": 480}"#, 480);
+    assert_identity_after("overlap_240", r#"{"overlap": 240}"#, 240);
+    assert_identity_after("overlap_120", r#"{"overlap": 120}"#, 120);
+}
+
+fn assert_identity_after(case: &str, description: &str, delay: usize) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(case);
+    fs::create_dir_all(&dir).unwrap();
+    let (input, output) = (dir.join("in.wav"), dir.join("out.wav"));
+    let model = dir.join("model.onnx");
+    let identity = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/identity.onnx");
+    fs::copy(identity, &model).unwrap();
+    fs::write(dir.join("model.json"), description).unwrap();
     // Two seconds and a bit, so the last hop is partial.
     let samples = tones_with_noise(96_123);
     write_wav(&input, &samples);
 
     denoise(&input, &output, &model);
 
-    let mut expected = vec![0.0; DELAY];
-    expected.extend_from_slice(&samples[..samples.len() - DELAY]);
+    let mut expected = vec![0.0; delay];
+    expected.extend_from_slice(&samples[..samples.len() - delay]);
     let actual = read_wav(&output);
     assert_eq!(actual.len(), expected.len());
-    assert_max_error(&actual, &expected, 1e-4);
+    assert_max_error(&actual, &expected, 1e-5);
 }
 
 /// Contract 3: the Python streaming reference is reproduced on the exported model.
@@ -59,7 +71,7 @@ fn golden_vectors_match_python_reference() {
     let actual = read_wav(&output);
     let expected = read_wav(&vectors.join("enhanced_ref.wav"));
     // Contract 3 does not say what becomes of a trailing partial hop.
-    assert!(actual.len().abs_diff(expected.len()) < DELAY);
+    assert!(actual.len().abs_diff(expected.len()) < HOP);
     let shared = actual.len().min(expected.len());
     assert_max_error(&actual[..shared], &expected[..shared], 1e-3);
 }

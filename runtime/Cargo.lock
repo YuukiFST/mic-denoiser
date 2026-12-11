@@ -393,6 +393,7 @@ dependencies = [
  "realfft",
  "rtrb",
  "rubato",
+ "serde_json",
  "tract-onnx",
  "windows",
 ]

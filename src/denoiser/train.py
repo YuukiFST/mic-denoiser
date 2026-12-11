@@ -1,4 +1,7 @@
-"""Train the denoiser: uv run python -m denoiser.train configs/base.yaml [--resume] [--set k=v]"""
+"""Train the denoiser: uv run python -m denoiser.train configs/base.yaml [--resume] [--set k=v]
+
+`init_from` in the config starts a new run from the weights of another checkpoint.
+"""
 
 import argparse
 import json
@@ -11,6 +14,7 @@ import yaml
 from torch.utils.tensorboard import SummaryWriter
 
 from denoiser.model import Denoiser, ModelConfig, enhance_wave
+from denoiser.model.checkpoint import load_model
 from denoiser.model.data_source import open_loader, resolve_source
 from denoiser.model.losses import DenoisingLoss
 from denoiser.model.metrics import attenuation, is_mixture, is_speech, si_sdr
@@ -77,6 +81,9 @@ class Trainer:
             raise FileExistsError(
                 f"{self.run_dir} already holds a run: pass --resume or --set run_dir=..."
             )
+        elif config["init_from"]:
+            weights, _ = load_model(Path(config["init_from"]), config["device"])
+            self.model.load_state_dict(weights.state_dict())
         self.log = RunLog(self.run_dir)
 
     def _parameter_groups(self) -> list[dict]:

@@ -191,7 +191,11 @@ fn denoise_loop(
             denoiser.process(&noisy, &mut enhanced)?;
             stats.record_frame(start.elapsed());
             writer.write(&enhanced)?;
-            stats.record_latency(reader.backlog_seconds(), writer.queued_seconds());
+            stats.record_latency(
+                reader.backlog_seconds(),
+                denoiser.delay_seconds(),
+                writer.queued_seconds(),
+            );
         }
         if last_control.elapsed() >= CONTROL_INTERVAL {
             last_control = Instant::now();
