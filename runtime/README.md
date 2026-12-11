@@ -81,7 +81,7 @@ Devices at other rates or channel counts are converted on the processing thread 
 `src/realtime/playback.rs` explains how the playback buffer is kept at one hop plus 1 ms; each underrun raises that reserve by 1 ms, up to 6 ms.
 
 Inference uses `tract-onnx`: on a 308k-parameter stand-in it was faster and smaller in memory than ONNX Runtime through `ort`.
-`src/accel/` replaces the operators that dominate the model's run time with AVX2 code that works on the tensors where they lie: matrix products, convolutions, softmax, GRU gates, sums and layout changes.
+`src/accel/` replaces the operators that dominate the model's run time with AVX2 code that works on the tensors where they lie: matrix products, convolutions, softmax, GRU gates, sums, layout changes, slices, concatenations and products with a broadcast operand.
 Operators it does not cover, and CPUs without AVX2 and FMA, stay with tract; the outputs agree within the golden test's tolerance either way.
 
 tract allocates every intermediate tensor.

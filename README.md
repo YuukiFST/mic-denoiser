@@ -25,7 +25,7 @@ Every option is in [runtime/README.md](runtime/README.md).
 | --- | --- |
 | Processing per 10 ms frame, live | 0.17 ms |
 | CPU of the live process | about 2% of one core |
-| Microphone to output device | 25 to 29 ms over 12 launches, 15 ms of it in the model; it varies with when the microphone was first opened |
+| Microphone to output device | 25 to 35 ms, 15 ms of it in the model; it varies with when the microphone was first opened |
 | Private memory | 11 MB |
 | SI-SDR on 280 held-out mixtures | 16.7 dB to 22.6 dB |
 | STOI on the same mixtures | 0.884 to 0.921 |

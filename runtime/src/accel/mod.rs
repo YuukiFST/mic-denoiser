@@ -12,6 +12,7 @@ mod layout;
 mod linear;
 
 use tract_onnx::tract_core::internal::*;
+use tract_onnx::tract_core::ops::array::{Slice, TypedConcat};
 use tract_onnx::tract_core::ops::binary::TypedBinOp;
 use tract_onnx::tract_core::ops::cnn::Conv;
 use tract_onnx::tract_core::ops::einsum::EinSum;
@@ -38,7 +39,14 @@ pub fn accelerate(mut model: TypedModel) -> TractResult<TypedModel> {
         } else if let Some(op) = node.op_as::<Reduce>() {
             elementwise::from_reduce(&model, node, op)?
         } else if let Some(op) = node.op_as::<TypedBinOp>() {
-            elementwise::from_binary(&model, node, op)?
+            match elementwise::from_binary(&model, node, op)? {
+                Some(patch) => Some(patch),
+                None => elementwise::from_product(&model, node, op)?,
+            }
+        } else if let Some(op) = node.op_as::<Slice>() {
+            elementwise::from_slice(&model, node, op)?
+        } else if let Some(op) = node.op_as::<TypedConcat>() {
+            elementwise::from_concat(&model, node, op)?
         } else {
             None
         };

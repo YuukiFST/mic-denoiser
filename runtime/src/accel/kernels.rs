@@ -157,6 +157,22 @@ pub unsafe fn add_scalar(to: &mut [f32], from: &[f32], offset: f32) {
     }
 }
 
+/// `to[i] = from[i] * factor`
+#[target_feature(enable = "avx2,fma")]
+pub unsafe fn scale(to: &mut [f32], from: &[f32], factor: f32) {
+    for (to, from) in to.iter_mut().zip(from) {
+        *to = from * factor;
+    }
+}
+
+/// `to[i] = a[i] * b[i]`
+#[target_feature(enable = "avx2,fma")]
+pub unsafe fn multiply(to: &mut [f32], a: &[f32], b: &[f32]) {
+    for ((to, a), b) in to.iter_mut().zip(a).zip(b) {
+        *to = a * b;
+    }
+}
+
 /// `to[i] = a[i] + b[i]`
 #[target_feature(enable = "avx2,fma")]
 pub unsafe fn add(to: &mut [f32], a: &[f32], b: &[f32]) {

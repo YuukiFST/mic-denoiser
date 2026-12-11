@@ -1,8 +1,10 @@
-//! Additions, sums along one axis and the two layouts of a spectrum: planes and pairs.
+//! Additions, products, sums along one axis, slices, concatenations and the two layouts of a
+//! spectrum: planes and pairs.
 
 use tract_onnx::tract_core::internal::*;
+use tract_onnx::tract_core::ops::array::{Slice, TypedConcat};
 use tract_onnx::tract_core::ops::binary::TypedBinOp;
-use tract_onnx::tract_core::ops::math::Add;
+use tract_onnx::tract_core::ops::math::{Add, Mul};
 use tract_onnx::tract_core::ops::nn::{Reduce, Reducer};
 
 use super::linear::floats;
@@ -25,6 +27,22 @@ enum Kind {
         width: usize,
     },
     AddSameShape,
+    /// The product of the first input and the second repeated to its length; the second is the
+    /// first's shape with leading axes set to 1.
+    MulRepeated,
+    /// From each of `blocks` blocks of `block` values, the `length` values at `from`.
+    Slice {
+        blocks: usize,
+        block: usize,
+        from: usize,
+        length: usize,
+    },
+    /// Each input split into `blocks` blocks, of `lengths[i]` values for input `i`, and the
+    /// blocks laid one after the other, input by input.
+    Concat {
+        blocks: usize,
+        lengths: Vec<usize>,
+    },
 }
 
 pub fn from_move(
@@ -75,6 +93,77 @@ pub fn from_binary(
     replace(model, node, Kind::AddSameShape)
 }
 
+pub fn from_product(
+    model: &TypedModel,
+    node: &TypedNode,
+    op: &TypedBinOp,
+) -> TractResult<Option<TypedModelPatch>> {
+    rule_if!(op.0.is::<Mul>() && op.1.is_none());
+    rule_if_some!(first = float_shape(model.outlet_fact(node.inputs[0])?));
+    rule_if_some!(second = float_shape(model.outlet_fact(node.inputs[1])?));
+    rule_if!(first.len() == second.len());
+    // The product commutes exactly, so the operand that repeats goes second.
+    let (inputs, small) = if repeats_within(&second, &first) {
+        ([node.inputs[0], node.inputs[1]], second)
+    } else if repeats_within(&first, &second) {
+        ([node.inputs[1], node.inputs[0]], first)
+    } else {
+        return Ok(None);
+    };
+    rule_if!(small.iter().product::<usize>() > 0);
+    rule_if_some!(output_shape = float_shape(&node.outputs[0].fact));
+    let op = Elementwise {
+        kind: Kind::MulRepeated,
+        output_shape,
+    };
+    TypedModelPatch::replace_single_op(model, node, &inputs, op).map(Some)
+}
+
+/// Whether `small` is `large` with some leading axes set to 1.
+fn repeats_within(small: &[usize], large: &[usize]) -> bool {
+    let kept = small.iter().zip(large).rposition(|(s, l)| s != l);
+    kept.is_none_or(|last| small[..=last].iter().all(|&length| length == 1))
+}
+
+pub fn from_slice(
+    model: &TypedModel,
+    node: &TypedNode,
+    op: &Slice,
+) -> TractResult<Option<TypedModelPatch>> {
+    rule_if_some!(shape = float_shape(model.outlet_fact(node.inputs[0])?));
+    rule_if_some!(start = op.start.as_i64());
+    rule_if_some!(end = op.end.as_i64());
+    let (start, end) = (start as usize, end as usize);
+    rule_if!(op.axis < shape.len() && start <= end && end <= shape[op.axis]);
+    let inner: usize = shape[op.axis + 1..].iter().product();
+    let kind = Kind::Slice {
+        blocks: shape[..op.axis].iter().product(),
+        block: shape[op.axis] * inner,
+        from: start * inner,
+        length: (end - start) * inner,
+    };
+    replace(model, node, kind)
+}
+
+pub fn from_concat(
+    model: &TypedModel,
+    node: &TypedNode,
+    op: &TypedConcat,
+) -> TractResult<Option<TypedModelPatch>> {
+    let mut lengths = vec![];
+    let mut blocks = None;
+    for input in &node.inputs {
+        rule_if_some!(shape = float_shape(model.outlet_fact(*input)?));
+        rule_if!(op.axis < shape.len());
+        let outer: usize = shape[..op.axis].iter().product();
+        rule_if!(blocks.is_none_or(|blocks| blocks == outer));
+        blocks = Some(outer);
+        lengths.push(shape[op.axis..].iter().product());
+    }
+    rule_if_some!(blocks = blocks);
+    replace(model, node, Kind::Concat { blocks, lengths })
+}
+
 fn replace(
     model: &TypedModel,
     node: &TypedNode,
@@ -110,9 +199,38 @@ impl EvalOp for Elementwise {
         let mut view = output.try_as_plain_ram_mut()?;
         let to = view.as_slice_mut::<f32>()?;
         let from = floats(&inputs[0])?;
+        match &self.kind {
+            Kind::Slice {
+                blocks,
+                block,
+                from: start,
+                length,
+            } => {
+                ensure!(from.len() == blocks * block && to.len() == blocks * length);
+                for (to, from) in to.chunks_exact_mut(*length).zip(from.chunks_exact(*block)) {
+                    to.copy_from_slice(&from[*start..][..*length]);
+                }
+                return Ok(tvec!(output.into_tvalue()));
+            }
+            Kind::Concat { blocks, lengths } => {
+                let total: usize = lengths.iter().sum();
+                ensure!(inputs.len() == lengths.len() && to.len() == blocks * total);
+                let mut at = 0;
+                for (input, &length) in inputs.iter().zip(lengths) {
+                    let from = floats(input)?;
+                    ensure!(from.len() == blocks * length);
+                    for (block, from) in from.chunks_exact(length).enumerate() {
+                        to[block * total + at..][..length].copy_from_slice(from);
+                    }
+                    at += length;
+                }
+                return Ok(tvec!(output.into_tvalue()));
+            }
+            _ => {}
+        }
         // SAFETY: the op exists only on CPUs with AVX2 and FMA.
         unsafe {
-            match self.kind {
+            match &self.kind {
                 Kind::PlanesToPairs => {
                     let (first, second) = from.split_at(from.len() / 2);
                     kernels::interleave(first, second, to);
@@ -125,7 +243,7 @@ impl EvalOp for Elementwise {
                     length: 2,
                     width: 1,
                 } => kernels::sum_pairs(from, to),
-                Kind::SumRows { length, width } => {
+                &Kind::SumRows { length, width } => {
                     let blocks = from.chunks_exact(length * width);
                     for (block, to) in blocks.zip(to.chunks_exact_mut(width)) {
                         let (first, rest) = block.split_at(width);
@@ -136,6 +254,19 @@ impl EvalOp for Elementwise {
                     }
                 }
                 Kind::AddSameShape => kernels::add(to, from, floats(&inputs[1])?),
+                Kind::MulRepeated => {
+                    let factors = floats(&inputs[1])?;
+                    ensure!(from.len() == to.len() && from.len().is_multiple_of(factors.len()));
+                    if let [factor] = factors[..] {
+                        kernels::scale(to, from, factor);
+                    } else {
+                        let blocks = to.chunks_exact_mut(factors.len());
+                        for (to, from) in blocks.zip(from.chunks_exact(factors.len())) {
+                            kernels::multiply(to, from, factors);
+                        }
+                    }
+                }
+                Kind::Slice { .. } | Kind::Concat { .. } => unreachable!("handled above"),
             }
         }
         Ok(tvec!(output.into_tvalue()))
