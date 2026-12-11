@@ -1,0 +1,65 @@
+# Fine-tunes the shipped model (runs/lowlat240, overlap 240) to remove short impacts while the
+# user speaks: typing, mouse clicks, snaps, claps, knocks, chair creaks. Half of the
+# speech-plus-noise mixtures get an impact layer on top of the usual noise bed, mostly starting
+# inside speech. Needs data/processed/impact_index.json (uv run python scripts/data/impact.py).
+#
+# Acceptance, from runs/impact/scores.json against runs/lowlat240/scores.json, both evaluated with
+# --validation-rooms room_20261210_211327.wav:
+#   - all_mixtures (the 280 held-out mixtures) loses at most 0.3 dB SI-SDR and 0.003 STOI,
+#     that is si_sdr_enhanced >= 22.32 and stoi_enhanced >= 0.9180;
+#   - impact_over_speech.all improves clearly over the lowlat240 numbers: higher si_sdr_enhanced
+#     and impact_attenuation_db, most of all in the "impact louder than speech" bucket.
+# Otherwise artifacts/ keeps the lowlat240 model.
+run_dir: runs/impact
+init_from: runs/lowlat240/best.pt
+device: cuda
+
+model:
+  bands: 96
+  linear_bands: 40
+  filter_bins: 160
+  filter_order: 5
+  channels: 64
+  hidden: 64
+  heads: 4
+  blocks: 2
+  overlap: 240
+
+data:
+  source: real
+  batch_size: 32
+  segment_seconds: 3.0
+  num_workers: 6  # each one commits about 1.3 GB on Windows (the CUDA build of torch)
+  validation_workers: 1
+  seed: 2  # other training mixes than the base and lowlat240 runs saw; validation ignores it
+  # The 280-mixture set uses only this recording, so recordings added later leave it unchanged.
+  validation_rooms: [room_20261210_211327.wav]
+  impact:
+    chance: 0.5  # share of speech-plus-noise mixtures with an impact layer
+    # Speech peak over impact-layer peak. A keystroke or clap near a desk microphone peaks at or
+    # above the speech peaks (-5 dB); at +15 dB a soft click is still audible between syllables.
+    snr_db: [-5.0, 15.0]
+    over_speech: 0.85  # share of hits and bursts that start inside speech
+    room_share: 0.5  # share of layers cut from transients of data/room_noise, once any exist
+
+loss:
+  exponent: 0.3
+  complex_weight: 0.3
+  resolutions: [480, 2048]
+  l1_weight: 0.1
+  snr_weight: 0.01
+
+# About 2 hours on the RTX 3060: lowlat240 ran 40,000 steps in that time, and the impact layers
+# cost the data workers some time, so 36,000. A lower peak than lowlat240 keeps the model close to
+# the shipped one on ordinary noise.
+optimiser:
+  learning_rate: 5.0e-4
+  final_learning_rate: 1.0e-6
+  weight_decay: 0.01
+  warmup_steps: 500
+  max_steps: 36000
+  clip_norm: 1.0
+
+bf16: true
+log_every: 100
+validate_every: 2000

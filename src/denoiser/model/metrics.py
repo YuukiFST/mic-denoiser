@@ -36,3 +36,27 @@ def is_speech(clean: Tensor) -> Tensor:
 def is_mixture(noisy: Tensor, clean: Tensor) -> Tensor:
     """Rows where an SI-SDR improvement means something: speech is present and so is noise."""
     return is_speech(clean) & (snr(noisy, clean) < CLEAN_INPUT_SNR_DB)
+
+
+IMPACT_FRAME = 480  # 10 ms at 48 kHz
+IMPACT_SPEECH_RANGE_DB = 30.0  # speech frames: within this of the loudest frame
+IMPACT_AUDIBLE_DB = -10.0  # impact frames: impact at most this far below the speech in the frame
+
+
+def _frame_power(wave: Tensor) -> Tensor:
+    usable = wave.shape[-1] // IMPACT_FRAME * IMPACT_FRAME
+    return wave[..., :usable].reshape(*wave.shape[:-1], -1, IMPACT_FRAME).square().sum(-1)
+
+
+def impact_attenuation(clean: Tensor, enhanced: Tensor, impact: Tensor) -> Tensor:
+    """dB from the impact energy to the output error energy, over speech frames holding an impact.
+
+    The error also holds any speech damage in those frames, so this is a lower bound on how far
+    the impacts were pushed down. NaN for rows without such frames.
+    """
+    speech, hits = _frame_power(clean), _frame_power(impact)
+    active = speech >= speech.amax(-1, keepdim=True) * 10 ** (-IMPACT_SPEECH_RANGE_DB / 10)
+    frames = active & (speech > 0) & (hits >= speech * 10 ** (IMPACT_AUDIBLE_DB / 10))
+    error = _frame_power(enhanced - clean)
+    attenuation_db = decibels((hits * frames).sum(-1), (error * frames).sum(-1))
+    return attenuation_db.where(frames.any(-1), torch.nan)

@@ -54,6 +54,18 @@ uv run python -m denoiser.evaluate runs/lowlat240/best.pt --source real --output
 uv run python -m denoiser.export runs/lowlat240/best.pt --source real
 ```
 
+A further fine-tune teaches it to remove typing, clicks, claps and knocks while you speak.
+It mixes short impact sounds from FSD50K and ESC-50 over the speech, plus the transients it finds in recordings of the room made while typing and clicking without speaking:
+
+```powershell
+uv run python scripts/data/impact.py                         # once: data/processed/impact_index.json
+uv run python -m denoiser.train configs/impact.yaml
+uv run python -m denoiser.evaluate runs/impact/best.pt --source real --validation-rooms room_20261210_211327.wav --output runs/impact/scores.json
+```
+
+`--validation-rooms` keeps the 280 validation mixtures on the recording they were first scored with, so newer recordings leave the scores comparable; the `impact_over_speech` block scores 128 fixed mixtures of held-out impacts over held-out speech.
+The acceptance rule is at the top of `configs/impact.yaml`.
+
 The room recordings are mixed into about half of the training examples, which is what specialises the model; public noise covers what was not recorded.
 A recording of silence alone cannot train a denoiser, because the network must also see the speech it has to keep.
 100,000 steps take about five hours on an RTX 3060.

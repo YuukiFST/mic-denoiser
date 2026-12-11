@@ -1,33 +1,50 @@
 """Public entry point of the data package."""
 
 import os
+from typing import Literal
 
 import torch
 from torch.utils.data import DataLoader
 
-from denoiser.data.mixing import TrainMixtures, ValidationMixtures, segment_frames
-from denoiser.data.streams import DATA_DIR, Split
+from denoiser.data.impact import ImpactOptions
+from denoiser.data.mixing import (
+    ImpactValidationMixtures,
+    TrainMixtures,
+    ValidationMixtures,
+    segment_frames,
+)
+from denoiser.data.streams import DATA_DIR
+
+LoaderSplit = Literal["train", "val", "val_impact"]
 
 
 def build_dataloader(
-    split: Split = "train",
+    split: LoaderSplit = "train",
     batch_size: int = 32,
     segment_seconds: float = 3.0,
     num_workers: int = 6,
     seed: int = 0,
+    impact: dict | None = None,
+    validation_rooms: list[str] | None = None,
 ) -> DataLoader:
     """Batches of `{"noisy", "clean"}`, float32 `[B, T]` at 48 kHz.
 
     `train` is infinite. `val` is finite, ignores `seed`, and its last batch may be smaller.
     Room recordings are listed when iteration starts, so new ones need no code change.
+    `impact` (the `data.impact` config block) adds impact sounds over speech to training mixtures;
+    `validation_rooms` limits `val` to the named room recordings. `val_impact` is a fixed set of
+    impacts over held-out speech whose batches also carry `impact`, the impact layer of `noisy`.
     """
     frames = segment_frames(segment_seconds)
     if split == "train":
-        dataset = TrainMixtures(DATA_DIR, frames, seed)
+        options = ImpactOptions.parse(impact) if impact is not None else None
+        dataset = TrainMixtures(DATA_DIR, frames, seed, options)
     elif split == "val":
-        dataset = ValidationMixtures(DATA_DIR, frames)
+        dataset = ValidationMixtures(DATA_DIR, frames, validation_rooms)
+    elif split == "val_impact":
+        dataset = ImpactValidationMixtures(DATA_DIR, frames)
     else:
-        raise ValueError(f"unknown split {split!r}, expected 'train' or 'val'")
+        raise ValueError(f"unknown split {split!r}, expected 'train', 'val' or 'val_impact'")
     # Read by the worker processes when they import numpy and scipy. Each OpenBLAS copy otherwise
     # reserves about 375 MB for threads the workers never use.
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")

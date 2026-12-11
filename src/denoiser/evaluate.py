@@ -1,6 +1,7 @@
 """Score a checkpoint on the validation split, or enhance one file through the streaming path.
 
 uv run python -m denoiser.evaluate runs/base/best.pt [--output scores.json]
+    [--validation-rooms room_20261210_211327.wav]
 uv run python -m denoiser.evaluate runs/base/best.pt --wav in.wav out.wav
 uv run python -m denoiser.evaluate artifacts/model.onnx --wav in.wav out.wav
 """
@@ -20,7 +21,15 @@ from denoiser.dsp import SAMPLE_RATE, stream_wave
 from denoiser.model import Denoiser, enhance_wave
 from denoiser.model.checkpoint import load_model
 from denoiser.model.data_source import open_loader, resolve_source
-from denoiser.model.metrics import CLEAN_INPUT_SNR_DB, attenuation, is_speech, si_sdr, snr
+from denoiser.model.metrics import (
+    CLEAN_INPUT_SNR_DB,
+    attenuation,
+    decibels,
+    impact_attenuation,
+    is_speech,
+    si_sdr,
+    snr,
+)
 from denoiser.model.streaming import OnnxStep, TorchStep, exported_overlap
 
 CLEAN_INPUT = "clean input"
@@ -31,6 +40,12 @@ SNR_BUCKETS = [
     ("20 to 30 dB", 30.0),
     ("above 30 dB", CLEAN_INPUT_SNR_DB),
     (CLEAN_INPUT, float("inf")),
+]
+IMPACT_BUCKETS = [
+    ("impact louder than speech", 0.0),
+    ("0 to 5 dB", 5.0),
+    ("5 to 10 dB", 10.0),
+    ("10 dB and more", float("inf")),
 ]
 
 
@@ -101,6 +116,49 @@ def score(model: Denoiser, options: dict, source: str) -> dict:
     }
 
 
+@torch.inference_mode()
+def score_impact(model: Denoiser, options: dict) -> dict:
+    """The `val_impact` set: impacts over held-out speech, bucketed by speech peak over impact peak."""
+    device = next(model.parameters()).device
+    rows: dict[str, list[dict]] = defaultdict(list)
+    for batch in open_loader("real", split="val_impact", **options):
+        noisy, clean, impact = (batch[key].to(device) for key in ("noisy", "clean", "impact"))
+        enhanced = enhance_wave(model, noisy)
+        levels = decibels(clean.abs().amax(-1).square(), impact.abs().amax(-1).square()).tolist()
+        sdr_before, sdr_after = si_sdr(noisy, clean).tolist(), si_sdr(enhanced, clean).tolist()
+        reduced = impact_attenuation(clean, enhanced, impact).tolist()
+        noisy, clean, enhanced = (wave.cpu().numpy() for wave in (noisy, clean, enhanced))
+        for i, level in enumerate(levels):
+            bucket = next(name for name, limit in IMPACT_BUCKETS if level < limit)
+            rows[bucket].append(
+                {
+                    "si_sdr_noisy": sdr_before[i],
+                    "si_sdr_enhanced": sdr_after[i],
+                    "stoi_noisy": float(stoi(clean[i], noisy[i], SAMPLE_RATE)),
+                    "stoi_enhanced": float(stoi(clean[i], enhanced[i], SAMPLE_RATE)),
+                    "impact_attenuation_db": reduced[i],
+                }
+            )
+    every = [row for bucket in rows.values() for row in bucket]
+    return {
+        "all": _impact_summary(every),
+        "by_impact_level": {
+            name: _impact_summary(rows[name]) for name, _ in IMPACT_BUCKETS if rows[name]
+        },
+    }
+
+
+def _impact_summary(rows: list[dict]) -> dict[str, float]:
+    """`_summary`, with the attenuation averaged over the rows that have impact frames."""
+    measured = [row["impact_attenuation_db"] for row in rows]
+    measured = [value for value in measured if not np.isnan(value)]
+    plain = [{k: v for k, v in row.items() if k != "impact_attenuation_db"} for row in rows]
+    return _summary(plain) | {
+        "impact_attenuation_db": float(np.mean(measured)) if measured else None,
+        "impact_attenuation_segments": len(measured),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -113,6 +171,12 @@ def main() -> None:
     parser.add_argument("--segment-seconds", type=float, default=3.0)
     parser.add_argument("--workers", type=int, default=0)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument(
+        "--validation-rooms",
+        nargs="+",
+        metavar="FILE",
+        help="room recordings the validation mixtures may use, to keep scores comparable",
+    )
     arguments = parser.parse_args()
     if arguments.wav:
         enhance_file(arguments.model, *arguments.wav)
@@ -125,12 +189,19 @@ def main() -> None:
         "num_workers": arguments.workers,
         "seed": 0,
     }
+    data = resolve_source(arguments.source)
+    validation = (
+        options | {"validation_rooms": arguments.validation_rooms} if data == "real" else options
+    )
     report = {
         "checkpoint": str(arguments.model),
         "step": checkpoint["step"],
-        "data": resolve_source(arguments.source),
-        **score(model, options, arguments.source),
+        "data": data,
+        "validation_rooms": arguments.validation_rooms,
+        **score(model, validation, arguments.source),
     }
+    if data == "real":
+        report["impact_over_speech"] = score_impact(model, options)
     text = json.dumps(report, indent=2)
     print(text)
     if arguments.output:
