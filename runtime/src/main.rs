@@ -43,6 +43,10 @@ enum Command {
         /// Share of the enhanced signal, 0 (original) to 1 (fully enhanced)
         #[arg(long, default_value_t = 1.0, value_parser = parse_mix)]
         mix: f32,
+        /// Stop after this many seconds, rounded up to the 5 s status interval [default: run
+        /// until Ctrl+C]
+        #[arg(long)]
+        seconds: Option<f64>,
     },
     /// Time the pipeline on noise and report resident memory
     Bench {
@@ -71,7 +75,8 @@ fn main() -> Result<()> {
             input,
             output,
             mix,
-        } => realtime::run(&model, input.as_deref(), &output, mix),
+            seconds,
+        } => realtime::run(&model, input.as_deref(), &output, mix, seconds),
         Command::Bench { model } => bench::run(&model),
     }
 }

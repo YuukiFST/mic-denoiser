@@ -36,7 +36,13 @@ enum Event {
     Failed(anyhow::Error),
 }
 
-pub fn run(model: &Path, input: Option<&str>, output: &str, mix: f32) -> Result<()> {
+pub fn run(
+    model: &Path,
+    input: Option<&str>,
+    output: &str,
+    mix: f32,
+    seconds: Option<f64>,
+) -> Result<()> {
     let denoiser = Denoiser::load(model, mix)?;
     let input = match input {
         Some(wanted) => devices::find(Direction::Input, wanted)?,
@@ -91,9 +97,15 @@ pub fn run(model: &Path, input: Option<&str>, output: &str, mix: f32) -> Result<
         playback_stream.play()?;
         capture_stream.play()?;
         println!("running, Ctrl+C stops");
+        let deadline = seconds.map(|seconds| Instant::now() + Duration::from_secs_f64(seconds));
         loop {
             match inbox.recv_timeout(STATUS_INTERVAL) {
-                Err(RecvTimeoutError::Timeout) => println!("{}", stats.status_line()),
+                Err(RecvTimeoutError::Timeout) => {
+                    println!("{}", stats.status_line());
+                    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                        return Ok(());
+                    }
+                }
                 Ok(Event::Failed(error)) => return Err(error),
                 Ok(Event::CtrlC) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
             }

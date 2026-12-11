@@ -1,0 +1,15 @@
+{
+  "profile": "release",
+  "metrics": [
+    { "id": "frame.process_us_p50", "description": "STFT + inference + inverse STFT per 10 ms frame, offline, median", "command": "node .perf/measure/bench.mjs", "pick": "frame_us_p50", "unit": "us", "better": "lower", "runs": 7 },
+    { "id": "frame.process_us_p99", "description": "same, 99th percentile", "command": "node .perf/measure/bench.mjs", "pick": "frame_us_p99", "unit": "us", "better": "lower", "runs": 7 },
+    { "id": "bench.resident_mb", "description": "resident memory after 5,000 offline frames", "command": "node .perf/measure/bench.mjs", "pick": "resident_mb", "unit": "MB", "better": "lower", "runs": 7 },
+    { "id": "binary.bytes", "description": "release executable size", "command": "node .perf/measure/bench.mjs", "pick": "binary_bytes", "unit": "bytes", "better": "lower", "runs": 7 },
+    { "id": "live.latency_us", "description": "microphone to output device, from the devices' own timestamps, median of 5 s intervals", "command": "node .perf/measure/realtime.mjs", "pick": "latency_us", "unit": "us", "better": "lower", "runs": 5, "resolution": 100 },
+    { "id": "live.frame_us_avg", "description": "per-frame processing time while running live (cold caches between frames)", "command": "node .perf/measure/realtime.mjs", "pick": "frame_us_avg", "unit": "us", "better": "lower", "runs": 5 },
+    { "id": "live.underruns", "description": "playback underruns in 25 s after start-up", "command": "node .perf/measure/realtime.mjs", "pick": "underruns", "unit": "count", "better": "lower", "runs": 5 },
+    { "id": "live.overrun_samples", "description": "samples dropped in 25 s after start-up", "command": "node .perf/measure/realtime.mjs", "pick": "overrun_samples", "unit": "samples", "better": "lower", "runs": 5 },
+    { "id": "live.cpu_us", "description": "CPU time of the live process over 30 s", "command": "node .perf/bin/probe.mjs --settle 5 --duration 30 -- runtime\\target\\release\\denoise-rt.exe run --model artifacts\\model.onnx", "pick": "cpu_us", "unit": "us", "better": "lower", "runs": 5, "resolution": 15625 },
+    { "id": "live.private_mb", "description": "private memory of the live process", "command": "node .perf/bin/probe.mjs --settle 5 --duration 30 -- runtime\\target\\release\\denoise-rt.exe run --model artifacts\\model.onnx", "pick": "private_mb_mean", "unit": "MB", "better": "lower", "runs": 5 }
+  ]
+}
