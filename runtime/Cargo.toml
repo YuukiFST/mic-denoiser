@@ -1,0 +1,26 @@
+[package]
+name = "denoise-rt"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+audio_thread_priority = { version = "0.35", default-features = false }
+clap = { version = "4.6.10", features = ["derive"] }
+cpal = { version = "0.18.2", features = ["realtime"] }
+ctrlc = "3.5.4"
+hound = "3.5.1"
+memory-stats = "1.2.0"
+realfft = "3.5.1"
+rtrb = "0.4.1"
+rubato = { version = "5.1.1", default-features = false }
+tract-onnx = { version = "0.23.11", default-features = false }
+
+[profile.release]
+strip = true
+
+# Optimised dependencies keep debug builds real-time capable; no debug info keeps them small.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
