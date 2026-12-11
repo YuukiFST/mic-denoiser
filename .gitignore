@@ -4,7 +4,6 @@ __pycache__/
 *.pyc
 /data/
 /runs/
-/artifacts/
 runtime/target/
 .ruff_cache/
 .pytest_cache/

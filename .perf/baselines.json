@@ -1,0 +1,235 @@
+{
+  "buckets": {
+    "da0c2932f16e": {
+      "env": {
+        "arch": "x64",
+        "cores": 12,
+        "cpu": "AMD Ryzen 5 5500",
+        "memGB": 16,
+        "platform": "win32",
+        "profile": "release"
+      },
+      "metrics": {
+        "bench.resident_mb": {
+          "better": "lower",
+          "date": "2026-12-11T07:07:41.176Z",
+          "first": {
+            "date": "2026-12-11T07:07:41.176Z",
+            "median": 17.4,
+            "noise": 0,
+            "ref": "64deec8-dirty"
+          },
+          "median": 17.4,
+          "noise": 0,
+          "ref": "64deec8-dirty",
+          "samples": [
+            17.4,
+            17.4,
+            17.4,
+            17.4,
+            17.3,
+            17.5,
+            17.4
+          ],
+          "unit": "MB"
+        },
+        "binary.bytes": {
+          "better": "lower",
+          "date": "2026-12-11T07:07:41.176Z",
+          "first": {
+            "date": "2026-12-11T07:07:41.176Z",
+            "median": 24686592,
+            "noise": 0,
+            "ref": "64deec8-dirty"
+          },
+          "median": 24686592,
+          "noise": 0,
+          "ref": "64deec8-dirty",
+          "samples": [
+            24686592,
+            24686592,
+            24686592,
+            24686592,
+            24686592,
+            24686592,
+            24686592
+          ],
+          "unit": "bytes"
+        },
+        "frame.process_us_p50": {
+          "better": "lower",
+          "date": "2026-12-11T07:07:41.176Z",
+          "first": {
+            "date": "2026-12-11T07:07:41.176Z",
+            "median": 320,
+            "noise": 2.9652,
+            "ref": "64deec8-dirty"
+          },
+          "median": 320,
+          "noise": 2.9652,
+          "ref": "64deec8-dirty",
+          "samples": [
+            341,
+            318,
+            339,
+            320,
+            319,
+            341,
+            319
+          ],
+          "unit": "us"
+        },
+        "frame.process_us_p99": {
+          "better": "lower",
+          "date": "2026-12-11T07:07:41.176Z",
+          "first": {
+            "date": "2026-12-11T07:07:41.176Z",
+            "median": 352,
+            "noise": 1.4826,
+            "ref": "64deec8-dirty"
+          },
+          "median": 352,
+          "noise": 1.4826,
+          "ref": "64deec8-dirty",
+          "samples": [
+            360,
+            348,
+            358,
+            352,
+            352,
+            351,
+            351
+          ],
+          "unit": "us"
+        },
+        "live.cpu_us": {
+          "better": "lower",
+          "date": "2026-12-11T07:07:41.176Z",
+          "first": {
+            "date": "2026-12-11T07:07:41.176Z",
+            "median": 1828125,
+            "noise": 0,
+            "ref": "64deec8-dirty"
+          },
+          "median": 1828125,
+          "noise": 0,
+          "ref": "64deec8-dirty",
+          "samples": [
+            1828125,
+            1812500,
+            1843750,
+            1828125,
+            1828125
+          ],
+          "unit": "us"
+        },
+        "live.frame_us_avg": {
+          "better": "lower",
+          "date": "2026-12-11T07:07:41.176Z",
+          "first": {
+            "date": "2026-12-11T07:07:41.176Z",
+            "median": 372,
+            "noise": 2.9652,
+            "ref": "64deec8-dirty"
+          },
+          "median": 372,
+          "noise": 2.9652,
+          "ref": "64deec8-dirty",
+          "samples": [
+            372,
+            370,
+            370,
+            376,
+            379
+          ],
+          "unit": "us"
+        },
+        "live.latency_us": {
+          "better": "lower",
+          "date": "2026-12-11T07:07:41.176Z",
+          "first": {
+            "date": "2026-12-11T07:07:41.176Z",
+            "median": 86400,
+            "noise": 1186.08,
+            "ref": "64deec8-dirty"
+          },
+          "median": 86400,
+          "noise": 1186.08,
+          "ref": "64deec8-dirty",
+          "samples": [
+            79600,
+            86700,
+            86400,
+            80600,
+            87200
+          ],
+          "unit": "us"
+        },
+        "live.overrun_samples": {
+          "better": "lower",
+          "date": "2026-12-11T07:07:41.176Z",
+          "first": {
+            "date": "2026-12-11T07:07:41.176Z",
+            "median": 0,
+            "noise": 0,
+            "ref": "64deec8-dirty"
+          },
+          "median": 0,
+          "noise": 0,
+          "ref": "64deec8-dirty",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "unit": "samples"
+        },
+        "live.private_mb": {
+          "better": "lower",
+          "date": "2026-12-11T07:07:41.176Z",
+          "first": {
+            "date": "2026-12-11T07:07:41.176Z",
+            "median": 12.9,
+            "noise": 0,
+            "ref": "64deec8-dirty"
+          },
+          "median": 12.9,
+          "noise": 0,
+          "ref": "64deec8-dirty",
+          "samples": [
+            12.9,
+            12.9,
+            12.5,
+            12.5,
+            12.9
+          ],
+          "unit": "MB"
+        },
+        "live.underruns": {
+          "better": "lower",
+          "date": "2026-12-11T07:07:41.176Z",
+          "first": {
+            "date": "2026-12-11T07:07:41.176Z",
+            "median": 0,
+            "noise": 0,
+            "ref": "64deec8-dirty"
+          },
+          "median": 0,
+          "noise": 0,
+          "ref": "64deec8-dirty",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "unit": "count"
+        }
+      }
+    }
+  },
+  "version": 1
+}
