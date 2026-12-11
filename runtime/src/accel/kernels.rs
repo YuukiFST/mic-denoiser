@@ -10,7 +10,8 @@ pub const LANE: usize = 8;
 /// Values in the largest tile.
 pub const MAX_TILE: usize = 12 * LANE;
 
-/// A product tile: `c[r][..] += sum over k of a[r * a_row + k * a_step] * b[offsets[k]..]`.
+/// A product tile: `c[r][..] += sum over k of a[r * a_row + k * a_step] * b[offsets[k]..]`, or
+/// `=` when `accumulate` is false.
 pub struct Tile<'a> {
     pub k: Range<usize>,
     pub a: *const f32,
@@ -20,6 +21,7 @@ pub struct Tile<'a> {
     pub offsets: &'a [usize],
     pub c: *mut f32,
     pub c_row: usize,
+    pub accumulate: bool,
 }
 
 /// `ROWS` rows of `LANES * LANE` columns.
@@ -45,7 +47,12 @@ unsafe fn tile<const ROWS: usize, const LANES: usize>(t: &Tile) {
         for (row, sums) in sums.iter().enumerate() {
             for (lane, sum) in sums.iter().enumerate() {
                 let c = t.c.add(row * t.c_row + lane * LANE);
-                _mm256_storeu_ps(c, _mm256_add_ps(_mm256_loadu_ps(c), *sum));
+                let value = if t.accumulate {
+                    _mm256_add_ps(_mm256_loadu_ps(c), *sum)
+                } else {
+                    *sum
+                };
+                _mm256_storeu_ps(c, value);
             }
         }
     }

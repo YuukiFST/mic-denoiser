@@ -10,6 +10,7 @@ mod elementwise;
 mod kernels;
 mod layout;
 mod linear;
+mod winograd;
 
 use tract_onnx::tract_core::internal::*;
 use tract_onnx::tract_core::ops::array::{Slice, TypedConcat};

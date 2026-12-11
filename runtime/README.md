@@ -83,6 +83,9 @@ Devices at other rates or channel counts are converted on the processing thread 
 Inference uses `tract-onnx`: on a 308k-parameter stand-in it was faster and smaller in memory than ONNX Runtime through `ort`.
 `src/accel/` replaces the operators that dominate the model's run time with AVX2 code that works on the tensors where they lie: matrix products, convolutions, softmax, GRU gates, sums, layout changes, slices, concatenations and products with a broadcast operand.
 Operators it does not cover, and CPUs without AVX2 and FMA, stay with tract; the outputs agree within the golden test's tolerance either way.
+Convolutions with three taps at a stride of one (`up_half`, `up_full`, `refine`) use Winograd's F(2,3) in `src/accel/winograd.rs`: four products over the channels give two neighbouring outputs where the direct form takes six, with the kernels transformed once at load.
+It took the pinned `bench` median from 139.7 to 135.7 µs per frame on a Ryzen 5 5500.
+The stride-2 `encoder_quarter` gains nothing from it: only its even outputs are needed, which take three products, as many as the direct form; `encoder_half` has five taps.
 
 tract allocates every intermediate tensor.
 `src/recycle.rs` is a global allocator that hands the processing thread its own freed blocks back, so that thread does not enter the heap after the first frame.

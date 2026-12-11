@@ -12,6 +12,7 @@ use tract_onnx::tract_core::ops::nn::DataFormat;
 use super::float_shape;
 use super::kernels::LANE;
 use super::linear::{Bias, Left, Linear, Right, Windows, floats};
+use super::winograd;
 
 /// An axis longer than one, with its stride in each input and in the output.
 #[derive(Clone, Copy)]
@@ -138,7 +139,7 @@ pub fn from_einsum(
         .filter(|&side| constants[side].is_none())
         .map(|side| node.inputs[side])
         .collect();
-    replace(model, node, linear, inputs).map(Some)
+    replace(model, node, linear, inputs, |linear| Ok(Box::new(linear))).map(Some)
 }
 
 /// Replaces a convolution along the last axis, or returns `None` for any other.
@@ -217,15 +218,24 @@ pub fn from_conv(
         output_strides: [0, columns],
         output_shape,
     };
-    replace(model, node, linear, tvec!(node.inputs[0])).map(Some)
+    let inputs = tvec!(node.inputs[0]);
+    if stride == 1 && taps == 3 {
+        let kernel = floats(kernel)?;
+        return replace(model, node, linear, inputs, |linear| {
+            winograd::from_linear(linear, kernel)
+        })
+        .map(Some);
+    }
+    replace(model, node, linear, inputs, |linear| Ok(Box::new(linear))).map(Some)
 }
 
-/// Wires `linear` in place of `node` and of the additions that follow it.
+/// Wires the op `finish` makes of `linear` in place of `node` and of the additions that follow it.
 fn replace(
     model: &TypedModel,
     node: &TypedNode,
     mut linear: Linear,
     mut inputs: TVec<OutletId>,
+    finish: impl FnOnce(Linear) -> TractResult<Box<dyn TypedOp>>,
 ) -> TractResult<TypedModelPatch> {
     let mut last = node;
     while let Some((next, other)) = following_addition(model, last)? {
@@ -246,7 +256,7 @@ fn replace(
     }
     let mut patch = TypedModelPatch::default();
     let taps = patch.taps(model, &inputs)?;
-    let outputs = patch.wire_node(&last.name, linear, &taps)?;
+    let outputs = patch.wire_node(&last.name, finish(linear)?, &taps)?;
     patch.shunt_outside(model, last.id.into(), outputs[0])?;
     Ok(patch)
 }
@@ -400,7 +410,7 @@ fn pack_right(
 }
 
 /// Cuts a matrix into panels of `width` neighbours along its free axis, zeros filling the last.
-fn pack(
+pub(super) fn pack(
     matrix: &[f32],
     length: usize,
     stride: usize,

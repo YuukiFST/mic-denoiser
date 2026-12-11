@@ -23,7 +23,7 @@ Every option is in [runtime/README.md](runtime/README.md).
 
 | | Value |
 | --- | --- |
-| Processing per 10 ms frame, live | 0.17 ms |
+| Processing per 10 ms frame, live | 0.15 ms |
 | CPU of the live process | about 2% of one core |
 | Microphone to output device | 25 to 35 ms, 15 ms of it in the model; it varies with when the microphone was first opened |
 | Private memory | 11 MB |

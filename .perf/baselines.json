@@ -58,68 +58,68 @@
         },
         "frame.process_us_p50": {
           "better": "lower",
-          "date": "2026-12-11T10:00:10.364Z",
+          "date": "2026-12-11T23:23:58.593Z",
           "first": {
             "date": "2026-12-11T07:07:41.176Z",
             "median": 320,
             "noise": 2.9652,
             "ref": "64deec8-dirty"
           },
-          "median": 146,
-          "noise": 1.4826,
-          "ref": "a48efcf-dirty",
+          "median": 135,
+          "noise": 0,
+          "ref": "4bcd4dc-dirty",
           "samples": [
-            145,
-            146,
-            147,
-            146,
-            146,
-            147,
-            147
+            136,
+            136,
+            135,
+            135,
+            134,
+            135,
+            135
           ],
           "unit": "us"
         },
         "frame.process_us_p99": {
           "better": "lower",
-          "date": "2026-12-11T10:00:10.364Z",
+          "date": "2026-12-11T23:23:58.593Z",
           "first": {
             "date": "2026-12-11T07:07:41.176Z",
             "median": 352,
             "noise": 1.4826,
             "ref": "64deec8-dirty"
           },
-          "median": 154,
-          "noise": 5.9304,
-          "ref": "a48efcf-dirty",
+          "median": 139,
+          "noise": 1.4826,
+          "ref": "4bcd4dc-dirty",
           "samples": [
-            216,
-            162,
-            154,
-            152,
-            150,
-            158,
-            152
+            140,
+            144,
+            194,
+            139,
+            138,
+            138,
+            139
           ],
           "unit": "us"
         },
         "live.cpu_cycles_us": {
           "better": "lower",
-          "date": "2026-12-11T10:00:10.364Z",
+          "date": "2026-12-11T23:23:58.593Z",
           "first": {
             "date": "2026-12-11T09:57:06.090Z",
             "median": 1229889,
             "noise": 3902.2032,
             "ref": "a48efcf-dirty"
           },
-          "median": 584973,
-          "noise": 5700.597,
-          "ref": "a48efcf-dirty",
+          "median": 526440,
+          "noise": 1352.1312,
+          "ref": "4bcd4dc-dirty",
           "samples": [
-            588818,
-            577487,
-            584973,
-            585781,
-            576376
+            526440,
+            526216,
+            525528,
+            529331,
+            528192
           ],
           "unit": "us"
         },
@@ -146,22 +146,22 @@
         },
         "live.frame_us_avg": {
           "better": "lower",
-          "date": "2026-12-11T10:00:10.364Z",
+          "date": "2026-12-11T23:23:58.593Z",
           "first": {
             "date": "2026-12-11T07:07:41.176Z",
             "median": 372,
             "noise": 2.9652,
             "ref": "64deec8-dirty"
           },
-          "median": 170,
+          "median": 153,
           "noise": 0,
-          "ref": "a48efcf-dirty",
+          "ref": "4bcd4dc-dirty",
           "samples": [
-            177,
-            170,
-            170,
-            170,
-            170
+            155,
+            153,
+            153,
+            153,
+            153
           ],
           "unit": "us"
         },

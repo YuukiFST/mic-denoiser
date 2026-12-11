@@ -274,6 +274,7 @@ impl Linear {
             offsets,
             c: output.as_mut_ptr(),
             c_row,
+            accumulate: true,
         };
         // SAFETY: `layout` checks the shapes, so every index into `left` and `right` is inside,
         // and `add_product` has checked `output`. The op exists only on CPUs with AVX2 and FMA.
