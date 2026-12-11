@@ -20,14 +20,15 @@ use super::{HOP, RING_SECONDS, SAMPLE_RATE};
 use crate::stft::Hop;
 
 /// Reserve on top of one hop, beyond the worst scheduling jitter of the last second.
-/// With six cores busy, the ring never ran closer than 2.4 ms to empty in five minutes.
-const JITTER_MS: f64 = 2.0;
+/// With every core busy, the ring never ran closer than 2 ms to empty in five minutes.
+const JITTER_MS: f64 = 1.0;
 /// An underrun shows the reserve is too small for this machine: it grows, up to a limit.
 const JITTER_STEP_MS: f64 = 1.0;
 const MAX_JITTER_MS: f64 = 6.0;
 /// Margin error that needs no correction.
 const DEADBAND_MS: f64 = 1.0;
 /// Excess that is cut at once instead of being consumed by stretching.
+/// Until the margin first settles all excess is cut, as start-up can queue seconds of stretching.
 const DISCARD_MS: f64 = 20.0;
 /// Time constant of the stretching, and its inaudible speed limit.
 const CORRECTION_SECONDS: f64 = 4.0;
@@ -77,6 +78,7 @@ pub struct HopWriter {
     inserted: f64,
     removed: f64,
     to_discard: usize,
+    discard_above_ms: f64,
 }
 
 /// Playback-callback end of the ring.
@@ -129,6 +131,7 @@ pub fn channel(device_rate: u32, stats: Arc<Stats>) -> Result<(HopWriter, Playba
         inserted: 0.0,
         removed: 0.0,
         to_discard: 0,
+        discard_above_ms: DEADBAND_MS,
     };
     let ring = PlaybackRing {
         ring: consumer,
@@ -149,18 +152,13 @@ impl HopWriter {
             .process_into_buffer(&input, &mut output, None)?;
         self.count_stretch();
 
-        if self.to_discard >= frames {
-            self.to_discard -= frames;
-            let discarded = &self.stats.discarded_samples;
-            discarded.fetch_add(frames as u64, Relaxed);
-            return Ok(());
-        }
-        if self
-            .ring
-            .push_entire_slice(&self.resampled[..frames])
-            .is_err()
-        {
-            self.stats.overrun_samples.fetch_add(frames as u64, Relaxed);
+        let cut = self.to_discard.min(frames);
+        self.to_discard -= cut;
+        self.stats.discarded_samples.fetch_add(cut as u64, Relaxed);
+        let kept = &self.resampled[cut..frames];
+        if self.ring.push_entire_slice(kept).is_err() {
+            let lost = &self.stats.overrun_samples;
+            lost.fetch_add(kept.len() as u64, Relaxed);
         }
         let now = self.link.epoch.elapsed().as_nanos() as i64;
         self.link.last_write_ns.store(now, Relaxed);
@@ -180,10 +178,13 @@ impl HopWriter {
             return Ok(());
         }
         let excess = (worst - self.link.target_margin.load(Relaxed)) as f64 / self.link.device_rate;
-        if excess > DISCARD_MS / 1e3 {
+        if excess > self.discard_above_ms / 1e3 {
             self.to_discard = (excess * self.link.device_rate) as usize;
         }
-        self.stretch = if excess.abs() < DEADBAND_MS / 1e3 {
+        if excess < DEADBAND_MS / 1e3 {
+            self.discard_above_ms = DISCARD_MS;
+        }
+        self.stretch = if self.to_discard > 0 || excess.abs() < DEADBAND_MS / 1e3 {
             1.0
         } else {
             1.0 - (excess / CORRECTION_SECONDS).clamp(-MAX_STRETCH, MAX_STRETCH)

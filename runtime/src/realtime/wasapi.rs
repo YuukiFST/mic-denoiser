@@ -17,7 +17,8 @@ use windows::Win32::Foundation::{HANDLE, WAIT_FAILED};
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_SHAREMODE_SHARED,
     AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient, IAudioClient, IAudioClient3,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, AUDCLNT_STREAMOPTIONS_NONE, AUDCLNT_STREAMOPTIONS_RAW,
+    AudioCategory_Other, AudioClientProperties, IAudioCaptureClient, IAudioClient, IAudioClient3,
     IAudioClock, IAudioRenderClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
     WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
 };
@@ -77,12 +78,18 @@ pub fn capture(
     mut on_audio: impl FnMut(&[f32], usize, i64) + Send + 'static,
     on_fault: impl FnMut(Fault) + Send + 'static,
 ) -> Result<Stream> {
-    spawn("capture", device, on_fault, move |client, on_fault, go| {
-        let service: IAudioCaptureClient = unsafe { client.audio.GetService()? };
-        client.run(go, || {
-            client.read_packets(&service, &mut on_audio, on_fault)
-        })
-    })
+    spawn(
+        "capture",
+        device,
+        false,
+        on_fault,
+        move |client, on_fault, go| {
+            let service: IAudioCaptureClient = unsafe { client.audio.GetService()? };
+            client.run(go, || {
+                client.read_packets(&service, &mut on_audio, on_fault)
+            })
+        },
+    )
 }
 
 /// Starts playing. `on_audio` fills interleaved samples and receives the time, in nanoseconds
@@ -92,7 +99,8 @@ pub fn playback(
     mut on_audio: impl FnMut(&mut [f32], usize, i64) + Send + 'static,
     on_fault: impl FnMut(Fault) + Send + 'static,
 ) -> Result<Stream> {
-    spawn("playback", device, on_fault, move |client, _, go| {
+    // Raw streams skip the device's effects, and some drivers take shorter periods from them.
+    spawn("playback", device, true, on_fault, move |client, _, go| {
         let service: IAudioRenderClient = unsafe { client.audio.GetService()? };
         let clock = PlaybackClock::new(client)?;
         let mut written = 0;
@@ -106,6 +114,7 @@ pub fn playback(
 fn spawn<F>(
     name: &str,
     device: &cpal::Device,
+    raw: bool,
     mut on_fault: F,
     mut body: impl FnMut(&Client, &mut F, &Started) -> Result<()> + Send + 'static,
 ) -> Result<Stream>
@@ -123,7 +132,7 @@ where
     let thread = thread::Builder::new().name(name.into()).spawn(move || {
         // SAFETY: balanced by the CoUninitialize below, after every COM object is dropped.
         let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        let outcome = Client::open(&id).and_then(|client| {
+        let outcome = Client::open(&id, raw).and_then(|client| {
             if let Err(error) = audio_thread_priority::promote_current_thread_to_real_time(
                 client.period,
                 client.rate,
@@ -201,7 +210,7 @@ struct Client {
 }
 
 impl Client {
-    fn open(id: &HSTRING) -> Result<Self> {
+    fn open(id: &HSTRING, raw: bool) -> Result<Self> {
         // SAFETY: plain COM calls on a thread that has initialised COM; the mix format pointer is
         // read once and freed.
         unsafe {
@@ -212,7 +221,8 @@ impl Client {
             let mix = probe.GetMixFormat()?;
             let format = float_format(mix);
             CoTaskMemFree(Some(mix.cast()));
-            let (audio, period) = open_shortest_period(&device, &format)
+            let (audio, period) = open_shortest_period(&device, &format, raw)
+                .or_else(|_| open_shortest_period(&device, &format, false))
                 .or_else(|_| open_default_period(&device, &format))?;
             let ready = CreateEventW(None, false, false, None)?;
             let ready = OwnedHandle::from_raw_handle(ready.0);
@@ -311,9 +321,21 @@ impl Client {
 unsafe fn open_shortest_period(
     device: &IMMDevice,
     format: &WAVEFORMATEXTENSIBLE,
+    raw: bool,
 ) -> Result<(IAudioClient, u32)> {
     unsafe {
         let client: IAudioClient3 = device.Activate(CLSCTX_ALL, None)?;
+        // The shortest period depends on these, so they come first.
+        client.SetClientProperties(&AudioClientProperties {
+            cbSize: size_of::<AudioClientProperties>() as u32,
+            bIsOffload: false.into(),
+            eCategory: AudioCategory_Other,
+            Options: if raw {
+                AUDCLNT_STREAMOPTIONS_RAW
+            } else {
+                AUDCLNT_STREAMOPTIONS_NONE
+            },
+        })?;
         let (mut default, mut step, mut shortest, mut longest) = (0, 0, 0, 0);
         client.GetSharedModeEnginePeriod(
             &format.Format,

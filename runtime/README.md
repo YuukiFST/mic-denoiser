@@ -9,6 +9,8 @@ cd runtime
 cargo build --release    # target\release\denoise-rt.exe
 ```
 
+A full release build takes about five minutes: link-time optimisation covers every dependency.
+
 To keep crate downloads off drive C:, set `$env:CARGO_HOME = "$PWD\target\cargo-home"` first; builds made with a different `CARGO_HOME` recompile every dependency.
 
 ## Use
@@ -37,13 +39,15 @@ A device missing from `devices` may be disabled in the Windows sound settings.
 The frame count, average and worst time per frame (STFT, model, inverse STFT) and latency cover that interval; the other fields count from the start.
 
 - `latency`: microphone to output, the model's 20 ms included, computed from the devices' timestamps.
+  It varies by several milliseconds between launches, and part of that is not real: the Voicemeeter driver's clock can start with an error of up to 6.5 ms, so compare medians of many launches.
+  It also depends on when the first program opened the microphone, which sets how late Windows hands out its audio.
   It ends where the output device's clock says a sample plays: what Voicemeeter and the app that records from it add comes on top, and so does any delay inside the microphone that its driver does not report.
 - `underruns`: times the output ran dry and played silence.
 - `overruns`: samples lost because a buffer was full.
 - `device xruns`: gaps reported by the capture device.
   One at start-up is normal.
 - `drift`: samples added and removed by stretching to follow the two devices' clocks.
-- `discarded`: samples cut at once to recover from a long stall.
+- `discarded`: samples cut at once, to drop what start-up queued or to recover from a long stall.
 
 ## Test
 
@@ -68,9 +72,11 @@ cargo test --manifest-path runtime/Cargo.toml
 
 A capture callback, a processing thread and a playback callback pass mono audio through two lock-free rings; the callbacks never allocate, lock or wait.
 `src/realtime/wasapi.rs` opens both devices in WASAPI shared mode, each at the shortest period it offers, or at Windows' default 10 ms when it refuses; `run` prints the periods it got.
-The output device buffer is kept at two of its periods, so a refill may come a whole period late.
+The output stream is raw, which skips the device's own effects and shortens Voicemeeter's period from 2.7 to 2 ms; a device that refuses raw streams gets a normal one.
+The model processes a few frames of silence before the devices open, so a slow first frame queues no audio.
+The output device buffer is kept at two of its periods, so a refill may come a whole period late; with one, raw streams lose audio.
 Devices at other rates or channel counts are converted on the processing thread (input, output resampling) and in the callbacks (channels).
-`src/realtime/playback.rs` explains how the playback buffer is kept at one hop plus 2 ms; each underrun raises that reserve by 1 ms, up to 6 ms.
+`src/realtime/playback.rs` explains how the playback buffer is kept at one hop plus 1 ms; each underrun raises that reserve by 1 ms, up to 6 ms.
 
 Inference uses `tract-onnx`: on a 308k-parameter stand-in it was faster and smaller in memory than ONNX Runtime through `ort`.
 `src/accel/` replaces the operators that dominate the model's run time with AVX2 code that works on the tensors where they lie: matrix products, convolutions, softmax, GRU gates, sums and layout changes.

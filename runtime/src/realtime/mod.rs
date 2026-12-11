@@ -28,6 +28,8 @@ const STATUS_INTERVAL: Duration = Duration::from_secs(5);
 const CONTROL_INTERVAL: Duration = Duration::from_secs(1);
 /// Wake-up bound for the processing thread when the capture callback goes quiet.
 const IDLE_WAIT: Duration = Duration::from_millis(100);
+/// Frames of silence the model processes before the devices open.
+const WARMUP_FRAMES: usize = 10;
 /// Capacity of each ring, far above the working fill so only a stall can overflow it.
 const RING_SECONDS: f64 = 0.2;
 
@@ -72,14 +74,18 @@ pub fn run(
     let (writer, mut playback_ring) =
         playback::channel(output_config.sample_rate(), stats.clone())?;
     let stop = Arc::new(AtomicBool::new(false));
+    let (warm, warmed) = mpsc::channel::<()>();
     let worker = thread::Builder::new().name("denoise".into()).spawn({
         let (stats, stop, events) = (stats.clone(), stop.clone(), events.clone());
         move || {
-            if let Err(error) = denoise_loop(denoiser, reader, writer, &stats, &stop) {
+            if let Err(error) = denoise_loop(denoiser, reader, writer, &stats, &stop, warm) {
                 let _ = events.send(Event::Failed(error));
             }
         }
     })?;
+
+    // The sender is dropped once the model is warm, or when it failed and sent an event.
+    let _ = warmed.recv();
 
     let outcome = (|| {
         let on_fault = |side| fault_handler(side, stats.clone(), events.clone());
@@ -164,6 +170,7 @@ fn denoise_loop(
     mut writer: HopWriter,
     stats: &Stats,
     stop: &AtomicBool,
+    warm: Sender<()>,
 ) -> Result<()> {
     if let Err(error) =
         audio_thread_priority::promote_current_thread_to_real_time(HOP as u32, SAMPLE_RATE)
@@ -172,6 +179,11 @@ fn denoise_loop(
     }
     let mut noisy = [0.0; HOP];
     let mut enhanced = [0.0; HOP];
+    // The first frames can take seconds on a busy machine, so they run before the devices do.
+    for _ in 0..WARMUP_FRAMES {
+        denoiser.process(&noisy, &mut enhanced)?;
+    }
+    drop(warm);
     let mut last_control = Instant::now();
     while !stop.load(Relaxed) {
         while reader.read(&mut noisy)? {
