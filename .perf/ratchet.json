@@ -9,7 +9,7 @@
     { "id": "live.frame_us_avg", "description": "per-frame processing time while running live (cold caches between frames)", "command": "node .perf/measure/realtime.mjs", "pick": "frame_us_avg", "unit": "us", "better": "lower", "runs": 5 },
     { "id": "live.underruns", "description": "playback underruns in 25 s after start-up", "command": "node .perf/measure/realtime.mjs", "pick": "underruns", "unit": "count", "better": "lower", "runs": 5 },
     { "id": "live.overrun_samples", "description": "samples dropped in 25 s after start-up", "command": "node .perf/measure/realtime.mjs", "pick": "overrun_samples", "unit": "samples", "better": "lower", "runs": 5 },
-    { "id": "live.cpu_us", "description": "CPU time of the live process over 30 s", "command": "node .perf/bin/probe.mjs --settle 5 --duration 30 -- runtime\\target\\release\\denoise-rt.exe run --model artifacts\\model.onnx", "pick": "cpu_us", "unit": "us", "better": "lower", "runs": 5, "resolution": 15625 },
+    { "id": "live.cpu_cycles_us", "description": "CPU cycles of the live process over 30 s, as microseconds at the nominal clock", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .perf/measure/cpu.ps1", "pick": "cpu_us", "unit": "us", "better": "lower", "runs": 5 },
     { "id": "live.private_mb", "description": "private memory of the live process", "command": "node .perf/bin/probe.mjs --settle 5 --duration 30 -- runtime\\target\\release\\denoise-rt.exe run --model artifacts\\model.onnx", "pick": "private_mb_mean", "unit": "MB", "better": "lower", "runs": 5 }
   ]
 }

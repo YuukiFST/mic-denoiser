@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 
 const run = spawnSync(
-  "runtime/target/release/denoise-rt.exe",
+  process.env.DENOISE_EXE ?? "runtime/target/release/denoise-rt.exe",
   ["run", "--model", "artifacts/model.onnx", "--seconds", "30"],
   { encoding: "utf8" },
 );

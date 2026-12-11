@@ -1,8 +1,6 @@
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};
 use std::time::Duration;
 
-use cpal::StreamInstant;
-
 use crate::stft::{HOP, SAMPLE_RATE};
 
 /// Lock-free counters shared by the callbacks, the processing thread and the status line.
@@ -15,9 +13,9 @@ pub struct Stats {
     pub drift_inserted: AtomicU64,
     pub drift_removed: AtomicU64,
     pub discarded_samples: AtomicU64,
-    /// Stream-clock time at which the newest captured sample was recorded.
+    /// Performance-counter time at which the newest captured sample was recorded.
     pub captured_until_ns: AtomicI64,
-    /// Stream-clock time at which the next sample taken from the playback ring will be heard.
+    /// Performance-counter time at which the next sample taken from the playback ring will be heard.
     pub next_playback_ns: AtomicI64,
     interval_frames: AtomicU64,
     interval_frame_ns: AtomicU64,
@@ -80,7 +78,7 @@ impl Stats {
     }
 }
 
-/// The time `frames` samples after `start`, in nanoseconds of the stream clock.
-pub fn ns_after(start: StreamInstant, frames: usize, sample_rate: u32) -> i64 {
-    start.as_nanos() as i64 + (frames as f64 / sample_rate as f64 * 1e9) as i64
+/// The time `frames` samples after `start_ns`, in nanoseconds.
+pub fn ns_after(start_ns: i64, frames: usize, sample_rate: u32) -> i64 {
+    start_ns + (frames as f64 / sample_rate as f64 * 1e9) as i64
 }

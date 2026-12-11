@@ -5,6 +5,7 @@
 mod capture;
 mod playback;
 mod stats;
+mod wasapi;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -14,8 +15,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
-use cpal::ErrorKind;
-use cpal::traits::StreamTrait;
 
 use crate::devices::{self, Direction};
 use crate::pipeline::Denoiser;
@@ -23,6 +22,7 @@ use crate::stft::{HOP, SAMPLE_RATE};
 use capture::HopReader;
 use playback::HopWriter;
 use stats::Stats;
+use wasapi::Fault;
 
 const STATUS_INTERVAL: Duration = Duration::from_secs(5);
 const CONTROL_INTERVAL: Duration = Duration::from_secs(1);
@@ -69,7 +69,8 @@ pub fn run(
     })?;
 
     let (capture_ring, reader) = capture::channel(input_config.sample_rate())?;
-    let (writer, playback_ring) = playback::channel(output_config.sample_rate(), stats.clone())?;
+    let (writer, mut playback_ring) =
+        playback::channel(output_config.sample_rate(), stats.clone())?;
     let stop = Arc::new(AtomicBool::new(false));
     let worker = thread::Builder::new().name("denoise".into()).spawn({
         let (stats, stop, events) = (stats.clone(), stop.clone(), events.clone());
@@ -81,35 +82,44 @@ pub fn run(
     })?;
 
     let outcome = (|| {
-        let on_error = |side| stream_error_handler(side, stats.clone(), events.clone());
-        let playback_stream =
-            playback::open(&output, &output_config, playback_ring, on_error("output"))
-                .with_context(|| format!("cannot open output {output_name:?}"))?;
-        let capture_stream = capture::open(
-            &input,
-            &input_config,
+        let on_fault = |side| fault_handler(side, stats.clone(), events.clone());
+        let on_request = move |samples: &mut [f32], channels, heard_ns| {
+            playback_ring.play(samples, channels, heard_ns)
+        };
+        let playback_stream = wasapi::playback(&output, on_request, on_fault("output"))
+            .with_context(|| format!("cannot open output {output_name:?}"))?;
+        let on_audio = capture::on_audio(
             capture_ring,
+            input_config.sample_rate(),
             worker.thread().clone(),
             stats.clone(),
-            on_error("input"),
-        )
-        .with_context(|| format!("cannot open input {input_name:?}"))?;
-        playback_stream.play()?;
-        capture_stream.play()?;
+        );
+        let capture_stream = wasapi::capture(&input, on_audio, on_fault("input"))
+            .with_context(|| format!("cannot open input {input_name:?}"))?;
+        println!(
+            "device periods: input {:.1} ms, output {:.1} ms",
+            capture_stream.period_ms(),
+            playback_stream.period_ms()
+        );
         println!("running, Ctrl+C stops");
         let deadline = seconds.map(|seconds| Instant::now() + Duration::from_secs_f64(seconds));
-        loop {
+        let outcome = loop {
             match inbox.recv_timeout(STATUS_INTERVAL) {
                 Err(RecvTimeoutError::Timeout) => {
                     println!("{}", stats.status_line());
                     if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-                        return Ok(());
+                        break Ok(());
                     }
                 }
-                Ok(Event::Failed(error)) => return Err(error),
-                Ok(Event::CtrlC) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                Ok(Event::Failed(error)) => break Err(error),
+                Ok(Event::CtrlC) | Err(RecvTimeoutError::Disconnected) => break Ok(()),
             }
+        };
+        // Before the streams close one after the other, which starves or floods the rings.
+        if outcome.is_ok() {
+            println!("{}", stats.status_line());
         }
+        outcome
     })();
 
     stop.store(true, Relaxed);
@@ -117,7 +127,6 @@ pub fn run(
     let joined = worker.join();
     outcome?;
     joined.map_err(|_| anyhow!("the processing thread panicked"))?;
-    println!("{}", stats.status_line());
     println!("stopped");
     Ok(())
 }
@@ -131,18 +140,20 @@ fn describe(config: &cpal::SupportedStreamConfig) -> String {
     )
 }
 
-fn stream_error_handler(
+fn fault_handler(
     side: &'static str,
     stats: Arc<Stats>,
     events: Sender<Event>,
-) -> impl FnMut(cpal::Error) + Send + 'static {
-    move |error| match error.kind() {
-        ErrorKind::Xrun => {
+) -> impl FnMut(Fault) + Send + 'static {
+    move |fault| match fault {
+        Fault::Gap => {
             stats.device_xruns.fetch_add(1, Relaxed);
         }
-        ErrorKind::RealtimeDenied => eprintln!("warning: {side} thread: {error}"),
-        _ => {
-            let _ = events.send(Event::Failed(anyhow!("{side} stream failed: {error}")));
+        Fault::NotRealTime(error) => eprintln!("warning: {side} thread: {error}"),
+        Fault::Failed(error) => {
+            let _ = events.send(Event::Failed(
+                error.context(format!("{side} stream failed")),
+            ));
         }
     }
 }

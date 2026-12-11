@@ -12,93 +12,114 @@
       "metrics": {
         "bench.resident_mb": {
           "better": "lower",
-          "date": "2026-12-11T07:07:41.176Z",
+          "date": "2026-12-11T10:00:10.364Z",
           "first": {
             "date": "2026-12-11T07:07:41.176Z",
             "median": 17.4,
             "noise": 0,
             "ref": "64deec8-dirty"
           },
-          "median": 17.4,
+          "median": 14.7,
           "noise": 0,
-          "ref": "64deec8-dirty",
+          "ref": "a48efcf-dirty",
           "samples": [
-            17.4,
-            17.4,
-            17.4,
-            17.4,
-            17.3,
-            17.5,
-            17.4
+            14.6,
+            14.6,
+            14.7,
+            14.7,
+            14.7,
+            14.7,
+            14.6
           ],
           "unit": "MB"
         },
         "binary.bytes": {
           "better": "lower",
-          "date": "2026-12-11T07:07:41.176Z",
+          "date": "2026-12-11T10:00:10.364Z",
           "first": {
             "date": "2026-12-11T07:07:41.176Z",
             "median": 24686592,
             "noise": 0,
             "ref": "64deec8-dirty"
           },
-          "median": 24686592,
+          "median": 18454016,
           "noise": 0,
-          "ref": "64deec8-dirty",
+          "ref": "a48efcf-dirty",
           "samples": [
-            24686592,
-            24686592,
-            24686592,
-            24686592,
-            24686592,
-            24686592,
-            24686592
+            18454016,
+            18454016,
+            18454016,
+            18454016,
+            18454016,
+            18454016,
+            18454016
           ],
           "unit": "bytes"
         },
         "frame.process_us_p50": {
           "better": "lower",
-          "date": "2026-12-11T07:07:41.176Z",
+          "date": "2026-12-11T10:00:10.364Z",
           "first": {
             "date": "2026-12-11T07:07:41.176Z",
             "median": 320,
             "noise": 2.9652,
             "ref": "64deec8-dirty"
           },
-          "median": 320,
-          "noise": 2.9652,
-          "ref": "64deec8-dirty",
+          "median": 146,
+          "noise": 1.4826,
+          "ref": "a48efcf-dirty",
           "samples": [
-            341,
-            318,
-            339,
-            320,
-            319,
-            341,
-            319
+            145,
+            146,
+            147,
+            146,
+            146,
+            147,
+            147
           ],
           "unit": "us"
         },
         "frame.process_us_p99": {
           "better": "lower",
-          "date": "2026-12-11T07:07:41.176Z",
+          "date": "2026-12-11T10:00:10.364Z",
           "first": {
             "date": "2026-12-11T07:07:41.176Z",
             "median": 352,
             "noise": 1.4826,
             "ref": "64deec8-dirty"
           },
-          "median": 352,
-          "noise": 1.4826,
-          "ref": "64deec8-dirty",
+          "median": 154,
+          "noise": 5.9304,
+          "ref": "a48efcf-dirty",
           "samples": [
-            360,
-            348,
-            358,
-            352,
-            352,
-            351,
-            351
+            216,
+            162,
+            154,
+            152,
+            150,
+            158,
+            152
+          ],
+          "unit": "us"
+        },
+        "live.cpu_cycles_us": {
+          "better": "lower",
+          "date": "2026-12-11T10:00:10.364Z",
+          "first": {
+            "date": "2026-12-11T09:57:06.090Z",
+            "median": 1229889,
+            "noise": 3902.2032,
+            "ref": "a48efcf-dirty"
+          },
+          "median": 584973,
+          "noise": 5700.597,
+          "ref": "a48efcf-dirty",
+          "samples": [
+            588818,
+            577487,
+            584973,
+            585781,
+            576376
           ],
           "unit": "us"
         },
@@ -125,43 +146,43 @@
         },
         "live.frame_us_avg": {
           "better": "lower",
-          "date": "2026-12-11T07:07:41.176Z",
+          "date": "2026-12-11T10:00:10.364Z",
           "first": {
             "date": "2026-12-11T07:07:41.176Z",
             "median": 372,
             "noise": 2.9652,
             "ref": "64deec8-dirty"
           },
-          "median": 372,
-          "noise": 2.9652,
-          "ref": "64deec8-dirty",
+          "median": 170,
+          "noise": 0,
+          "ref": "a48efcf-dirty",
           "samples": [
-            372,
-            370,
-            370,
-            376,
-            379
+            177,
+            170,
+            170,
+            170,
+            170
           ],
           "unit": "us"
         },
         "live.latency_us": {
           "better": "lower",
-          "date": "2026-12-11T07:07:41.176Z",
+          "date": "2026-12-11T10:00:10.364Z",
           "first": {
             "date": "2026-12-11T07:07:41.176Z",
             "median": 86400,
             "noise": 1186.08,
             "ref": "64deec8-dirty"
           },
-          "median": 86400,
-          "noise": 1186.08,
-          "ref": "64deec8-dirty",
+          "median": 45600,
+          "noise": 4299.54,
+          "ref": "a48efcf-dirty",
           "samples": [
-            79600,
-            86700,
-            86400,
-            80600,
-            87200
+            48900,
+            45600,
+            48400,
+            42700,
+            40900
           ],
           "unit": "us"
         },
@@ -188,22 +209,22 @@
         },
         "live.private_mb": {
           "better": "lower",
-          "date": "2026-12-11T07:07:41.176Z",
+          "date": "2026-12-11T10:00:10.364Z",
           "first": {
             "date": "2026-12-11T07:07:41.176Z",
             "median": 12.9,
             "noise": 0,
             "ref": "64deec8-dirty"
           },
-          "median": 12.9,
+          "median": 11.4,
           "noise": 0,
-          "ref": "64deec8-dirty",
+          "ref": "a48efcf-dirty",
           "samples": [
-            12.9,
-            12.9,
-            12.5,
-            12.5,
-            12.9
+            11.4,
+            11.2,
+            11.4,
+            11.4,
+            11.4
           ],
           "unit": "MB"
         },

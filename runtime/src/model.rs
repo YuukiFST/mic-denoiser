@@ -6,6 +6,8 @@ use anyhow::{Context, Result, ensure};
 use realfft::num_complex::Complex32;
 use tract_onnx::prelude::*;
 
+use crate::accel;
+use crate::recycle;
 use crate::stft::BINS;
 
 const SPEC_SHAPE: [usize; 3] = [1, BINS, 2];
@@ -19,6 +21,9 @@ impl Model {
     pub fn load(path: &Path) -> Result<Self> {
         let plan = tract_onnx::onnx()
             .model_for_path(path)
+            .and_then(|model| model.into_typed())
+            .and_then(|model| model.into_decluttered())
+            .and_then(accel::accelerate)
             .and_then(|model| model.into_optimized())
             .and_then(|model| model.into_runnable())
             .with_context(|| format!("cannot load model {}", path.display()))?;
@@ -32,6 +37,7 @@ impl Model {
 
     /// Replaces the noisy `spectrum` with the enhanced one and advances the model state.
     pub fn enhance(&mut self, spectrum: &mut [Complex32]) -> Result<()> {
+        recycle::reuse_blocks_on_this_thread();
         let mut spec = Tensor::zero::<f32>(&SPEC_SHAPE)?;
         let mut view = spec.try_as_plain_ram_mut()?;
         let (pairs, _) = view.as_slice_mut::<f32>()?.as_chunks_mut::<2>();

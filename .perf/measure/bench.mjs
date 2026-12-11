@@ -2,8 +2,16 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 
-const exe = "runtime/target/release/denoise-rt.exe";
-const run = spawnSync(exe, ["bench", "--model", "artifacts/model.onnx"], { encoding: "utf8" });
+import path from "node:path";
+
+const exe = path.resolve(process.env.DENOISE_EXE ?? "runtime/target/release/denoise-rt.exe");
+// Pinned to one logical processor: the two of a core differ by about 6% on this CPU, and the
+// scheduler's pick made the median bimodal from launch to launch.
+const run = spawnSync(
+  "cmd",
+  ["/d", "/c", "start", "", "/b", "/wait", "/affinity", "10", exe, "bench", "--model", "artifacts/model.onnx"],
+  { encoding: "utf8" },
+);
 if (run.status !== 0) {
   process.stderr.write(`bench failed: ${run.stderr || run.error}\n`);
   process.exit(1);

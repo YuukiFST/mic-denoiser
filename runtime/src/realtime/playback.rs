@@ -1,6 +1,7 @@
 //! Playback side: output resampling, clock-drift correction and the output callback.
 //!
-//! Both devices move audio in periods of about one hop, on clocks that slide against each other.
+//! Audio enters the ring one hop at a time and leaves it in the output device's periods, on
+//! clocks that slide against each other.
 //! The playback callback measures its margin: samples left in the ring beyond the request, plus
 //! what the processing thread has produced since its last write. Keeping the worst margin at one
 //! hop plus `JITTER_MS` means the next hop arrives in time at any phase between the two devices.
@@ -9,11 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering::Relaxed};
 use std::time::Instant;
 
-use anyhow::{Result, bail};
-use cpal::traits::DeviceTrait;
-use cpal::{
-    Device, FromSample, SampleFormat, SizedSample, Stream, StreamInstant, SupportedStreamConfig,
-};
+use anyhow::Result;
 use rtrb::{Consumer, Producer, RingBuffer};
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Async, FixedAsync, Resampler, SincInterpolationParameters, Slip, WindowFunction};
@@ -22,8 +19,12 @@ use super::stats::{Stats, ns_after};
 use super::{HOP, RING_SECONDS, SAMPLE_RATE};
 use crate::stft::Hop;
 
-/// Scheduling jitter the buffer absorbs on top of one hop.
-const JITTER_MS: f64 = 4.0;
+/// Reserve on top of one hop, beyond the worst scheduling jitter of the last second.
+/// With six cores busy, the ring never ran closer than 2.4 ms to empty in five minutes.
+const JITTER_MS: f64 = 2.0;
+/// An underrun shows the reserve is too small for this machine: it grows, up to a limit.
+const JITTER_STEP_MS: f64 = 1.0;
+const MAX_JITTER_MS: f64 = 6.0;
 /// Margin error that needs no correction.
 const DEADBAND_MS: f64 = 1.0;
 /// Excess that is cut at once instead of being consumed by stretching.
@@ -40,7 +41,8 @@ struct Link {
     epoch: Instant,
     last_write_ns: AtomicI64,
     worst_margin: AtomicI64,
-    target_margin: i64,
+    /// Raised by the playback callback only.
+    target_margin: AtomicI64,
     hop_frames: f64,
     device_rate: f64,
 }
@@ -50,6 +52,17 @@ impl Link {
         let since_write = self.epoch.elapsed().as_nanos() as i64 - self.last_write_ns.load(Relaxed);
         let produced = since_write as f64 / 1e9 * self.device_rate;
         queued as i64 - requested as i64 + produced.clamp(0.0, self.hop_frames) as i64
+    }
+
+    fn margin_with_reserve(&self, reserve_ms: f64) -> i64 {
+        (self.hop_frames + reserve_ms / 1e3 * self.device_rate) as i64
+    }
+
+    fn raise_target(&self) {
+        let step = (JITTER_STEP_MS / 1e3 * self.device_rate) as i64;
+        let raised = self.target_margin.load(Relaxed) + step;
+        let limit = self.margin_with_reserve(MAX_JITTER_MS);
+        self.target_margin.store(raised.min(limit), Relaxed);
     }
 }
 
@@ -95,14 +108,17 @@ pub fn channel(device_rate: u32, stats: Arc<Stats>) -> Result<(HopWriter, Playba
         )?)
     };
     let hop_frames = HOP as f64 * rate / SAMPLE_RATE as f64;
-    let link = Arc::new(Link {
+    let link = Link {
         epoch: Instant::now(),
         last_write_ns: AtomicI64::new(0),
         worst_margin: AtomicI64::new(NO_MARGIN),
-        target_margin: (hop_frames + JITTER_MS / 1e3 * rate) as i64,
+        target_margin: AtomicI64::new(0),
         hop_frames,
         device_rate: rate,
-    });
+    };
+    let target = link.margin_with_reserve(JITTER_MS);
+    link.target_margin.store(target, Relaxed);
+    let link = Arc::new(link);
     let writer = HopWriter {
         ring: producer,
         resampled: vec![0.0; resampler.output_frames_max()],
@@ -163,7 +179,7 @@ impl HopWriter {
         if worst == NO_MARGIN {
             return Ok(());
         }
-        let excess = (worst - self.link.target_margin) as f64 / self.link.device_rate;
+        let excess = (worst - self.link.target_margin.load(Relaxed)) as f64 / self.link.device_rate;
         if excess > DISCARD_MS / 1e3 {
             self.to_discard = (excess * self.link.device_rate) as usize;
         }
@@ -193,15 +209,12 @@ impl HopWriter {
 }
 
 impl PlaybackRing {
-    /// Fills one device buffer, whose first frame is heard at `playback`.
-    pub fn play<T>(&mut self, samples: &mut [T], channels: usize, playback: StreamInstant)
-    where
-        T: SizedSample + FromSample<f32>,
-    {
+    /// Fills one device request, whose first frame is heard at `heard_ns`.
+    pub fn play(&mut self, samples: &mut [f32], channels: usize, heard_ns: i64) {
         let requested = samples.len() / channels;
         let queued = self.ring.slots();
         let margin = self.link.margin(queued, requested);
-        self.filled = self.filled || margin >= self.link.target_margin;
+        self.filled = self.filled || margin >= self.link.target_margin.load(Relaxed);
         let mut played = 0;
         if self.filled {
             self.link.worst_margin.fetch_min(margin, Relaxed);
@@ -209,52 +222,17 @@ impl PlaybackRing {
             if played < requested {
                 self.stats.underruns.fetch_add(1, Relaxed);
                 self.filled = false;
+                self.link.raise_target();
             }
         }
         let (audible, silent) = samples.split_at_mut(played * channels);
         if let Ok(chunk) = self.ring.read_chunk(played) {
             for (frame, sample) in audible.chunks_exact_mut(channels).zip(chunk) {
-                frame.fill(T::from_sample(sample));
+                frame.fill(sample);
             }
         }
-        silent.fill(T::EQUILIBRIUM);
-        let next = ns_after(playback, requested, self.link.device_rate as u32);
+        silent.fill(0.0);
+        let next = ns_after(heard_ns, requested, self.link.device_rate as u32);
         self.stats.next_playback_ns.store(next, Relaxed);
     }
-}
-
-pub fn open(
-    device: &Device,
-    config: &SupportedStreamConfig,
-    ring: PlaybackRing,
-    on_error: impl FnMut(cpal::Error) + Send + 'static,
-) -> Result<Stream> {
-    macro_rules! open_as {
-        ($sample:ty) => {
-            build::<$sample>(device, config, ring, on_error)
-        };
-    }
-    match config.sample_format() {
-        SampleFormat::F32 => open_as!(f32),
-        SampleFormat::I16 => open_as!(i16),
-        SampleFormat::I24 => open_as!(cpal::I24),
-        SampleFormat::I32 => open_as!(i32),
-        other => bail!("sample format {other} is not supported"),
-    }
-}
-
-fn build<T>(
-    device: &Device,
-    config: &SupportedStreamConfig,
-    mut ring: PlaybackRing,
-    on_error: impl FnMut(cpal::Error) + Send + 'static,
-) -> Result<Stream>
-where
-    T: SizedSample + FromSample<f32>,
-{
-    let channels = config.channels() as usize;
-    let on_audio = move |samples: &mut [T], info: &cpal::OutputCallbackInfo| {
-        ring.play(samples, channels, info.timestamp().playback);
-    };
-    Ok(device.build_output_stream((*config).into(), on_audio, on_error, None)?)
 }

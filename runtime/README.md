@@ -37,9 +37,11 @@ A device missing from `devices` may be disabled in the Windows sound settings.
 The frame count, average and worst time per frame (STFT, model, inverse STFT) and latency cover that interval; the other fields count from the start.
 
 - `latency`: microphone to output, the model's 20 ms included, computed from the devices' timestamps.
+  It ends where the output device's clock says a sample plays: what Voicemeeter and the app that records from it add comes on top, and so does any delay inside the microphone that its driver does not report.
 - `underruns`: times the output ran dry and played silence.
 - `overruns`: samples lost because a buffer was full.
 - `device xruns`: gaps reported by the capture device.
+  One at start-up is normal.
 - `drift`: samples added and removed by stretching to follow the two devices' clocks.
 - `discarded`: samples cut at once to recover from a long stall.
 
@@ -65,7 +67,16 @@ cargo test --manifest-path runtime/Cargo.toml
 ## Design
 
 A capture callback, a processing thread and a playback callback pass mono audio through two lock-free rings; the callbacks never allocate, lock or wait.
+`src/realtime/wasapi.rs` opens both devices in WASAPI shared mode, each at the shortest period it offers, or at Windows' default 10 ms when it refuses; `run` prints the periods it got.
+The output device buffer is kept at two of its periods, so a refill may come a whole period late.
 Devices at other rates or channel counts are converted on the processing thread (input, output resampling) and in the callbacks (channels).
-`src/realtime/playback.rs` explains how the playback buffer is kept at one hop plus 4 ms.
+`src/realtime/playback.rs` explains how the playback buffer is kept at one hop plus 2 ms; each underrun raises that reserve by 1 ms, up to 6 ms.
 
 Inference uses `tract-onnx`: on a 308k-parameter stand-in it was faster and smaller in memory than ONNX Runtime through `ort`.
+`src/accel/` replaces the operators that dominate the model's run time with AVX2 code that works on the tensors where they lie: matrix products, convolutions, softmax, GRU gates, sums and layout changes.
+Operators it does not cover, and CPUs without AVX2 and FMA, stay with tract; the outputs agree within the golden test's tolerance either way.
+
+tract allocates every intermediate tensor.
+`src/recycle.rs` is a global allocator that hands the processing thread its own freed blocks back, so that thread does not enter the heap after the first frame.
+
+The second logical processor of a core runs a frame about 6% slower than the first on a Ryzen 5 5500, so `bench` gives one of two medians unless it is pinned to one processor.

@@ -2,9 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::thread::Thread;
 
-use anyhow::{Result, bail};
-use cpal::traits::DeviceTrait;
-use cpal::{Device, FromSample, Sample, SampleFormat, SizedSample, Stream, SupportedStreamConfig};
+use anyhow::Result;
 use rtrb::{Consumer, Producer, RingBuffer};
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Async, FixedAsync, Resampler};
@@ -70,56 +68,26 @@ impl HopReader {
     }
 }
 
-pub fn open(
-    device: &Device,
-    config: &SupportedStreamConfig,
-    ring: Producer<f32>,
-    worker: Thread,
-    stats: Arc<Stats>,
-    on_error: impl FnMut(cpal::Error) + Send + 'static,
-) -> Result<Stream> {
-    macro_rules! open_as {
-        ($sample:ty) => {
-            build::<$sample>(device, config, ring, worker, stats, on_error)
-        };
-    }
-    match config.sample_format() {
-        SampleFormat::F32 => open_as!(f32),
-        SampleFormat::I16 => open_as!(i16),
-        SampleFormat::I24 => open_as!(cpal::I24),
-        SampleFormat::I32 => open_as!(i32),
-        other => bail!("sample format {other} is not supported"),
-    }
-}
-
-fn build<T>(
-    device: &Device,
-    config: &SupportedStreamConfig,
+/// Capture callback: mixes the device's channels to mono and wakes the processing thread.
+pub fn on_audio(
     mut ring: Producer<f32>,
+    device_rate: u32,
     worker: Thread,
     stats: Arc<Stats>,
-    on_error: impl FnMut(cpal::Error) + Send + 'static,
-) -> Result<Stream>
-where
-    T: SizedSample,
-    f32: FromSample<T>,
-{
-    let channels = config.channels() as usize;
-    let device_rate = config.sample_rate();
-    let on_audio = move |samples: &[T], info: &cpal::InputCallbackInfo| {
+) -> impl FnMut(&[f32], usize, i64) + Send + 'static {
+    move |samples, channels, recorded_ns| {
         let frames = samples.len() / channels;
         let accepted = frames.min(ring.slots());
         let mono = samples
             .chunks_exact(channels)
-            .map(|frame| frame.iter().map(|&s| f32::from_sample(s)).sum::<f32>() / channels as f32);
+            .map(|frame| frame.iter().sum::<f32>() / channels as f32);
         if let Ok(chunk) = ring.write_chunk_uninit(accepted) {
             chunk.fill_from_iter(mono);
         }
         let lost = (frames - accepted) as u64;
         stats.overrun_samples.fetch_add(lost, Relaxed);
-        let until = ns_after(info.timestamp().capture, accepted, device_rate);
+        let until = ns_after(recorded_ns, accepted, device_rate);
         stats.captured_until_ns.store(until, Relaxed);
         worker.unpark();
-    };
-    Ok(device.build_input_stream((*config).into(), on_audio, on_error, None)?)
+    }
 }

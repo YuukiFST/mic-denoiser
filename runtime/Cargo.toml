@@ -8,7 +8,7 @@ publish = false
 anyhow = "1.0.105"
 audio_thread_priority = { version = "0.35", default-features = false }
 clap = { version = "4.6.10", features = ["derive"] }
-cpal = { version = "0.18.2", features = ["realtime"] }
+cpal = "0.18.2"
 ctrlc = "3.5.4"
 hound = "3.5.1"
 memory-stats = "1.2.0"
@@ -16,11 +16,25 @@ realfft = "3.5.1"
 rtrb = "0.4.1"
 rubato = { version = "5.1.1", default-features = false }
 tract-onnx = { version = "0.23.11", default-features = false }
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_Multimedia",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Performance",
+    "Win32_System_Threading",
+] }
 
 [profile.release]
 strip = true
+# Nothing catches a panic: without landing pads the binary is a quarter smaller.
+panic = "abort"
 
-# Optimised dependencies keep debug builds real-time capable; no debug info keeps them small.
-[profile.dev.package."*"]
+# Optimisation keeps debug builds real-time capable; no debug info keeps dependencies small.
+[profile.dev]
 opt-level = 2
+
+[profile.dev.package."*"]
 debug = false

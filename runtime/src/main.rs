@@ -1,15 +1,20 @@
+mod accel;
 mod bench;
 mod devices;
 mod model;
 mod offline;
 mod pipeline;
 mod realtime;
+mod recycle;
 mod stft;
 
 use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+
+#[global_allocator]
+static ALLOCATOR: recycle::Recycler = recycle::Recycler;
 
 #[derive(Parser)]
 #[command(version, about = "Real-time microphone noise suppressor")]
