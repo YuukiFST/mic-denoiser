@@ -1,6 +1,7 @@
 """How one noisy/clean pair is made, and the train and validation datasets built on it."""
 
 import json
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -291,9 +292,12 @@ class TrainMixtures(IterableDataset):
         pools.append(public)
         draw_room = None
         if self.room_impacts:
-            uniform = np.full(len(self.room_impacts), 1 / len(self.room_impacts))
+            # A recording's share grows with the square root of its transient count, so three
+            # minutes of snaps are not drowned by an hour of typing.
+            counts = Counter(stream.path for stream in self.room_impacts)
+            odds = np.array([counts[stream.path] ** -0.5 for stream in self.room_impacts])
             room = BlockPool(
-                self.room_impacts, uniform, rng, block_frames, slots=16, draws_per_block=8
+                self.room_impacts, odds / odds.sum(), rng, block_frames, slots=16, draws_per_block=8
             )
             pools.append(room)
             draw_room = room.draw
