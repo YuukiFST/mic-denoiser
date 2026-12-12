@@ -81,6 +81,7 @@ Validation uses speakers, noise files and room-noise segments never seen in trai
 Room noise lives in `data/room_noise/*.wav`; when the folder is empty the loader works with public noise only, and it picks up new recordings without code changes.
 A third split, `"val_impact"`, is a fixed set of held-out speech with held-out impact sounds (typing, clicks, claps, knocks) on top and no other noise.
 A fourth split, `"val_pause"`, is a fixed set where the speech pauses over a steady noise bed while impacts go on inside the pause.
+A fifth split, `"val_own"`, exists once the owner has recorded their voice (`scripts/data/own_voice.py`): their held-out voice under room noise with room impacts on the syllables; `own_voice_share` mixes that voice into the training speech.
 Two optional arguments, off by default, add an impact layer over speech in training mixtures and pin the room files used for validation; `configs/impact.yaml` sets both.
 
 ## Phases

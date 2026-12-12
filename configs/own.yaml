@@ -1,0 +1,67 @@
+# Fine-tunes the shipped model (runs/snap) on the owner's own voice. Impacts that land on a
+# syllable are the hard case for a model this small, and it has only ever heard other people's
+# voices through other microphones. Half of the training speech is now the owner's cleaned voice
+# (uv run python scripts/data/own_voice.py), most impact layers come from their own room
+# recordings, and impacts go down to 22 dB under the speech peaks, where a soft click is still
+# heard between syllables.
+#
+# Acceptance, from runs/own/scores.json against runs/snap/scores.json, both evaluated with
+# --validation-rooms room_20261210_211327.wav:
+#   - own_voice.all improves clearly: si_sdr_enhanced above 19.52 dB and impact_attenuation_db
+#     above 6.2 dB;
+#   - all_mixtures loses at most 0.3 dB SI-SDR and 0.003 STOI (22.35 dB, 0.9188 today), so other
+#     voices still work;
+#   - impact_in_pause stays above 40 dB.
+run_dir: runs/own
+init_from: runs/snap/best.pt
+device: cuda
+
+model:
+  bands: 96
+  linear_bands: 40
+  filter_bins: 160
+  filter_order: 5
+  channels: 64
+  hidden: 64
+  heads: 4
+  blocks: 2
+  overlap: 240
+
+data:
+  source: real
+  batch_size: 20
+  segment_seconds: 5.0
+  num_workers: 5  # each one commits about 1.3 GB on Windows (the CUDA build of torch)
+  validation_workers: 1
+  seed: 6  # other training mixes than the earlier runs saw; validation ignores it
+  # The 280-mixture set uses only this recording, so recordings added later leave it unchanged.
+  validation_rooms: [room_20261210_211327.wav]
+  own_voice_share: 0.5  # share of the training speech that is the owner's own voice
+  impact:
+    chance: 0.5  # share of speech-plus-noise mixtures with an impact layer
+    # Speech peak over impact-layer peak. A keystroke or clap near a desk microphone peaks at or
+    # above the speech peaks (-5 dB); at +22 dB a soft click is still audible between syllables.
+    snr_db: [-5.0, 22.0]
+    over_speech: 0.85  # share of hits and bursts that start inside speech
+    room_share: 0.7  # share of layers cut from transients of data/room_noise, once any exist
+    pause_chance: 0.4  # share of speech-plus-noise mixtures whose speech stops for a while
+
+loss:
+  exponent: 0.3
+  complex_weight: 0.3
+  resolutions: [480, 2048]
+  l1_weight: 0.1
+  snr_weight: 0.01
+
+# About 1.2 hours on the RTX 3060. A low peak keeps the model close to the one it starts from.
+optimiser:
+  learning_rate: 3.0e-4
+  final_learning_rate: 1.0e-6
+  weight_decay: 0.01
+  warmup_steps: 500
+  max_steps: 16000
+  clip_norm: 1.0
+
+bf16: true
+log_every: 100
+validate_every: 2000

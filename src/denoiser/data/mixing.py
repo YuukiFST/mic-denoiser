@@ -22,11 +22,13 @@ from denoiser.data.impact import (
 )
 from denoiser.data.streams import (
     BLOCK_SECONDS,
+    OWN_VOICE_SOURCE,
     SAMPLE_RATE,
     BlockPool,
     BlockReader,
     Stream,
     load_manifest,
+    own_voice_streams,
     room_streams,
     stream_probabilities,
     to_float32,
@@ -60,6 +62,8 @@ IMPACT_VALIDATION_SNR_DB = (-5.0, 15.0)
 PAUSE_VALIDATION_ITEMS = 96
 PAUSE_VALIDATION_SEED = 51_877
 PAUSE_VALIDATION_BED_SNR_DB = (10.0, 30.0)
+OWN_VALIDATION_ITEMS = 96
+OWN_VALIDATION_SEED = 90_533
 
 # A pause silences the speech while noise and impacts go on. Without it the model only ever hears
 # typing next to speech or with no speech at all, and it lets typing through for seconds after
@@ -202,10 +206,24 @@ class TrainMixtures(IterableDataset):
     """
 
     def __init__(
-        self, data_dir: Path, segment_frames: int, seed: int, impact: ImpactOptions | None = None
+        self,
+        data_dir: Path,
+        segment_frames: int,
+        seed: int,
+        impact: ImpactOptions | None = None,
+        own_voice_share: float = 0.0,
     ):
+        """`own_voice_share` of the speech is the owner's own voice, once recordings exist."""
         self.data_dir, self.segment_frames, self.seed = data_dir, segment_frames, seed
         self.speech, self.noise = load_manifest("train", data_dir)
+        self.speech_weights = SPEECH_WEIGHTS
+        own_voice = own_voice_streams("train", data_dir) if own_voice_share > 0 else []
+        if own_voice:
+            self.speech = self.speech + own_voice
+            public = {
+                name: weight * (1 - own_voice_share) for name, weight in SPEECH_WEIGHTS.items()
+            }
+            self.speech_weights = public | {OWN_VOICE_SOURCE: own_voice_share}
         self.disk_lock = torch.multiprocessing.get_context("spawn").Lock()
         self.impact = impact
         if impact is not None:
@@ -251,7 +269,7 @@ class TrainMixtures(IterableDataset):
         frames = self.segment_frames
         block_frames = max(int(BLOCK_SECONDS * SAMPLE_RATE), 2 * frames)
         speech = BlockPool(
-            self.speech, stream_probabilities(self.speech, SPEECH_WEIGHTS), rng, block_frames
+            self.speech, stream_probabilities(self.speech, self.speech_weights), rng, block_frames
         )
         noise = BlockPool(
             self.noise, stream_probabilities(self.noise, NOISE_WEIGHTS), rng, block_frames
@@ -450,6 +468,64 @@ class PauseValidationMixtures(Dataset):
             drawer(self.speech, self.speech_odds),
             drawer(self.noise, self.noise_odds),
             drawer(self.room, None) if self.room else None,
+            rng,
+            self.segment_frames,
+            source,
+        )
+        return {
+            "noisy": torch.from_numpy(noisy),
+            "clean": torch.from_numpy(clean),
+            "impact": torch.from_numpy(impact),
+        }
+
+
+class OwnVoiceValidationMixtures(Dataset):
+    """96 fixed mixtures of the owner's held-out voice with room noise and room impacts over it.
+
+    What the owner's microphone hears while they talk and type: the bed is held-out room noise 10
+    to 30 dB under the speech, and the hits are held-out transients of the room recordings, all
+    starting inside speech. Items carry `impact` like the impact set.
+    """
+
+    def __init__(self, data_dir: Path, segment_frames: int):
+        self.segment_frames = segment_frames
+        self.speech = own_voice_streams("val", data_dir)
+        if not self.speech:
+            raise FileNotFoundError("no own-voice recordings: run scripts/data/own_voice.py")
+        self.room = room_streams("val", data_dir)
+        self.hits = room_transients(self.room)
+        _, self.noise = load_manifest("val", data_dir)
+        self.noise_odds = stream_probabilities(self.noise, NOISE_WEIGHTS)
+        order = np.random.default_rng(OWN_VALIDATION_SEED).permutation(OWN_VALIDATION_ITEMS)
+        self.snr_db = np.linspace(*IMPACT_VALIDATION_SNR_DB, OWN_VALIDATION_ITEMS)[order]
+        self.bed_snr_db = np.linspace(*PAUSE_VALIDATION_BED_SNR_DB, OWN_VALIDATION_ITEMS)[
+            np.random.default_rng(OWN_VALIDATION_SEED + 1).permutation(OWN_VALIDATION_ITEMS)
+        ]
+
+    def __len__(self) -> int:
+        return OWN_VALIDATION_ITEMS
+
+    def __getitem__(self, index: int) -> dict[str, torch.Tensor]:
+        rng = np.random.default_rng([OWN_VALIDATION_SEED, index])
+
+        def drawer(streams: list[Stream], odds: np.ndarray | None = None) -> Draw:
+            return lambda frames: to_float32(
+                streams[rng.choice(len(streams), p=odds)].random_read(rng, frames)
+            )
+
+        recipe = Recipe(
+            "mix",
+            float(self.bed_snr_db[index]),
+            bool(self.room),
+            impact_snr_db=float(self.snr_db[index]),
+        )
+        hits = drawer(self.hits) if self.hits else None
+        source = ImpactSource(hits or (lambda frames: np.zeros(0, np.float32)), hits, 1.0, 1.0)
+        noisy, clean, impact = mix(
+            recipe,
+            drawer(self.speech),
+            drawer(self.noise, self.noise_odds),
+            drawer(self.room) if self.room else None,
             rng,
             self.segment_frames,
             source,

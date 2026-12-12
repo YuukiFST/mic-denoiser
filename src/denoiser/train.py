@@ -201,17 +201,13 @@ class Trainer:
             ("pause" if in_pause else "impact") + "_attenuation_db": reduced.nanmean().item(),
         }
 
-    def _validate_and_save(
-        self, batches: list[dict], impact_batches: list[dict], pause_batches: list[dict]
-    ) -> None:
+    def _validate_and_save(self, batches: list[dict], extras: dict[str, list[dict]]) -> None:
         """`best` follows the loss over every validation set in use, weighted by its size."""
         result = self.validate(batches)
         self.log.write("validation", self.step, **result)
         segments = sum(len(batch["noisy"]) for batch in batches)
         total = result["loss"] * segments
-        for name, extra in (("impact", impact_batches), ("pause", pause_batches)):
-            if not extra:
-                continue
+        for name, extra in extras.items():
             scores = self.validate_impact(extra, in_pause=name == "pause")
             self.log.write(f"{name}_validation", self.step, **scores)
             count = sum(len(batch["noisy"]) for batch in extra)
@@ -231,12 +227,14 @@ class Trainer:
         validation = list(
             open_loader(source, split="val", **data | {"num_workers": validation_workers})
         )
-        impact_validation, pause_validation = [], []
+        extras = {}
         if data.get("impact") is not None:
             extra = data | {"num_workers": validation_workers}
-            impact_validation = list(open_loader(source, split="val_impact", **extra))
+            extras["impact"] = list(open_loader(source, split="val_impact", **extra))
             if data["impact"].get("pause_chance"):
-                pause_validation = list(open_loader(source, split="val_pause", **extra))
+                extras["pause"] = list(open_loader(source, split="val_pause", **extra))
+            if data.get("own_voice_share"):
+                extras["own"] = list(open_loader(source, split="val_own", **extra))
         # A resumed run continues with mixes it has not seen yet.
         train = iter(
             open_loader(source, split="train", **data | {"seed": data["seed"] + self.step})
@@ -247,7 +245,7 @@ class Trainer:
             data=resolve_source(source),
             parameters=sum(p.numel() for p in self.model.parameters()),
         )
-        self._validate_and_save(validation, impact_validation, pause_validation)
+        self._validate_and_save(validation, extras)
         self.model.train()
 
         started = window_start = time.perf_counter()
@@ -277,12 +275,12 @@ class Trainer:
                 window_start = time.perf_counter()
             if self.step % config["validate_every"] == 0:
                 paused = time.perf_counter()
-                self._validate_and_save(validation, impact_validation, pause_validation)
+                self._validate_and_save(validation, extras)
                 window_start += time.perf_counter() - paused
             if max_minutes and time.perf_counter() - started > max_minutes * 60:
                 break
         if self.step % config["validate_every"]:
-            self._validate_and_save(validation, impact_validation, pause_validation)
+            self._validate_and_save(validation, extras)
 
 
 def main() -> None:

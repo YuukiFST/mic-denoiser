@@ -17,6 +17,8 @@ WAV_HEADER_BYTES = 44
 ROOM_SOURCE = "room"
 ROOM_HELD_OUT_FRACTION = 0.1
 MINIMUM_ROOM_SECONDS = 1.0
+OWN_VOICE_SOURCE = "own_voice"
+OWN_VOICE_DIR = "own_voice/clean"
 
 Split = Literal["train", "val"]
 
@@ -97,6 +99,20 @@ def room_streams(split: Split, data_dir: Path) -> list[Stream]:
         start, end = (0, boundary) if split == "train" else (boundary, info.frames)
         if end - start >= MINIMUM_ROOM_SECONDS * SAMPLE_RATE:
             streams.append(Stream(str(path), start, end - start, ROOM_SOURCE))
+    return streams
+
+
+def own_voice_streams(split: Split, data_dir: Path) -> list[Stream]:
+    """The owner's cleaned voice recordings, written by scripts/data/own_voice.py.
+
+    Mono 16-bit files like the prepared speech; the last 10% of each one belongs to validation.
+    """
+    streams = []
+    for path in sorted((data_dir / OWN_VOICE_DIR).glob("*.wav")):
+        frames = soundfile.info(path).frames
+        boundary = int(frames * (1 - ROOM_HELD_OUT_FRACTION))
+        start, end = (0, boundary) if split == "train" else (boundary, frames)
+        streams.append(Stream(str(path), start, end - start, OWN_VOICE_SOURCE))
     return streams
 
 

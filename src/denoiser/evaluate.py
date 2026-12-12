@@ -17,6 +17,7 @@ import soxr
 import torch
 from pystoi import stoi
 
+from denoiser.data.streams import DATA_DIR, own_voice_streams
 from denoiser.dsp import SAMPLE_RATE, stream_wave
 from denoiser.model import Denoiser, enhance_wave
 from denoiser.model.checkpoint import load_model
@@ -118,11 +119,14 @@ def score(model: Denoiser, options: dict, source: str) -> dict:
 
 
 @torch.inference_mode()
-def score_impact(model: Denoiser, options: dict) -> dict:
-    """The `val_impact` set: impacts over held-out speech, bucketed by speech peak over impact peak."""
+def score_impact(model: Denoiser, options: dict, split: str = "val_impact") -> dict:
+    """An impacts-over-speech set, bucketed by speech peak over impact peak.
+
+    `val_impact` is held-out public speech and impacts; `val_own` is the owner's voice and room.
+    """
     device = next(model.parameters()).device
     rows: dict[str, list[dict]] = defaultdict(list)
-    for batch in open_loader("real", split="val_impact", **options):
+    for batch in open_loader("real", split=split, **options):
         noisy, clean, impact = (batch[key].to(device) for key in ("noisy", "clean", "impact"))
         enhanced = enhance_wave(model, noisy)
         levels = decibels(clean.abs().amax(-1).square(), impact.abs().amax(-1).square()).tolist()
@@ -223,6 +227,8 @@ def main() -> None:
     if data == "real":
         report["impact_over_speech"] = score_impact(model, options)
         report["impact_in_pause"] = score_pause(model, validation)
+        if own_voice_streams("val", DATA_DIR):
+            report["own_voice"] = score_impact(model, options, "val_own")
     text = json.dumps(report, indent=2)
     print(text)
     if arguments.output:
