@@ -94,6 +94,7 @@ class ImpactOptions:
     snr_db: tuple[float, float]  # speech peak over impact-layer peak, uniform in this range
     over_speech: float  # share of hits and bursts whose onset falls inside speech
     room_share: float  # share of layers cut from room transients, once any were found
+    pause_chance: float = 0.0  # share of speech-plus-noise mixtures whose speech stops for a while
 
     @classmethod
     def parse(cls, options: dict) -> "ImpactOptions":
@@ -106,6 +107,7 @@ class ImpactOptions:
             (float(low), float(high)),
             float(options["over_speech"]),
             float(options["room_share"]),
+            float(options.get("pause_chance", 0.0)),
         )
 
 
@@ -188,9 +190,13 @@ class ImpactSource:
     over_speech: float
     room_share: float
 
-    def layer(self, clean: np.ndarray, rng: np.random.Generator, frames: int) -> np.ndarray:
-        """An impact layer at unit peak, zeros when every drawn snippet was silent."""
-        speech = np.flatnonzero(speech_activity(clean))
+    def layer(self, preferred: np.ndarray, rng: np.random.Generator, frames: int) -> np.ndarray:
+        """An impact layer at unit peak, zeros when every drawn snippet was silent.
+
+        `preferred` holds the sample positions where `over_speech` of the onsets fall: the speech
+        samples, or the samples of a pause in the speech.
+        """
+        speech = preferred
         from_room = self.draw_room is not None and rng.random() < self.room_share
         draw = self.draw_room if from_room else self.draw_public
 

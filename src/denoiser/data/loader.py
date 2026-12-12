@@ -9,13 +9,14 @@ from torch.utils.data import DataLoader
 from denoiser.data.impact import ImpactOptions
 from denoiser.data.mixing import (
     ImpactValidationMixtures,
+    PauseValidationMixtures,
     TrainMixtures,
     ValidationMixtures,
     segment_frames,
 )
 from denoiser.data.streams import DATA_DIR
 
-LoaderSplit = Literal["train", "val", "val_impact"]
+LoaderSplit = Literal["train", "val", "val_impact", "val_pause"]
 
 
 def build_dataloader(
@@ -33,7 +34,8 @@ def build_dataloader(
     Room recordings are listed when iteration starts, so new ones need no code change.
     `impact` (the `data.impact` config block) adds impact sounds over speech to training mixtures;
     `validation_rooms` limits `val` to the named room recordings. `val_impact` is a fixed set of
-    impacts over held-out speech whose batches also carry `impact`, the impact layer of `noisy`.
+    impacts over held-out speech whose batches also carry `impact`, the impact layer of `noisy`;
+    `val_pause` has the speech pausing over a steady noise bed, with the impacts inside the pause.
     """
     frames = segment_frames(segment_seconds)
     if split == "train":
@@ -43,8 +45,12 @@ def build_dataloader(
         dataset = ValidationMixtures(DATA_DIR, frames, validation_rooms)
     elif split == "val_impact":
         dataset = ImpactValidationMixtures(DATA_DIR, frames)
+    elif split == "val_pause":
+        dataset = PauseValidationMixtures(DATA_DIR, frames, validation_rooms)
     else:
-        raise ValueError(f"unknown split {split!r}, expected 'train', 'val' or 'val_impact'")
+        raise ValueError(
+            f"unknown split {split!r}, expected 'train', 'val', 'val_impact' or 'val_pause'"
+        )
     # Read by the worker processes when they import numpy and scipy. Each OpenBLAS copy otherwise
     # reserves about 375 MB for threads the workers never use.
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")

@@ -60,3 +60,16 @@ def impact_attenuation(clean: Tensor, enhanced: Tensor, impact: Tensor) -> Tenso
     error = _frame_power(enhanced - clean)
     attenuation_db = decibels((hits * frames).sum(-1), (error * frames).sum(-1))
     return attenuation_db.where(frames.any(-1), torch.nan)
+
+
+def pause_attenuation(clean: Tensor, noisy: Tensor, enhanced: Tensor, impact: Tensor) -> Tensor:
+    """dB from the input energy to the output energy, over silent-speech frames holding an impact.
+
+    NaN for rows without such frames.
+    """
+    speech, hits = _frame_power(clean), _frame_power(impact)
+    frames = (speech == 0) & (hits > 0)
+    attenuation_db = decibels(
+        (_frame_power(noisy) * frames).sum(-1), (_frame_power(enhanced) * frames).sum(-1)
+    )
+    return attenuation_db.where(frames.any(-1), torch.nan)

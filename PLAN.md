@@ -80,6 +80,7 @@ batch["clean"]  # float32 [B, T], the target, time-aligned with noisy
 Validation uses speakers, noise files and room-noise segments never seen in training.
 Room noise lives in `data/room_noise/*.wav`; when the folder is empty the loader works with public noise only, and it picks up new recordings without code changes.
 A third split, `"val_impact"`, is a fixed set of held-out speech with held-out impact sounds (typing, clicks, claps, knocks) on top and no other noise.
+A fourth split, `"val_pause"`, is a fixed set where the speech pauses over a steady noise bed while impacts go on inside the pause.
 Two optional arguments, off by default, add an impact layer over speech in training mixtures and pin the room files used for validation; `configs/impact.yaml` sets both.
 
 ## Phases

@@ -22,6 +22,7 @@ from denoiser.model.metrics import (
     impact_attenuation,
     is_mixture,
     is_speech,
+    pause_attenuation,
     si_sdr,
 )
 
@@ -172,8 +173,11 @@ class Trainer:
         return {"loss": torch.stack(losses).sum().item() / segments, **means}
 
     @torch.inference_mode()
-    def validate_impact(self, batches: list[dict]) -> dict[str, float]:
-        """Loss and scores on impacts over speech; the attenuation skips rows without impacts."""
+    def validate_impact(self, batches: list[dict], in_pause: bool = False) -> dict[str, float]:
+        """Loss and scores on impacts over speech, or inside a pause of it with `in_pause`.
+
+        The attenuation skips rows without impact frames.
+        """
         self.model.eval()
         losses, before, after, reduced = [], [], [], []
         for batch in batches:
@@ -182,7 +186,10 @@ class Trainer:
             before.append(si_sdr(noisy, clean))
             after.append(si_sdr(enhanced, clean))
             impact = batch["impact"].to(self.device)
-            reduced.append(impact_attenuation(clean, enhanced.float(), impact))
+            if in_pause:
+                reduced.append(pause_attenuation(clean, noisy, enhanced.float(), impact))
+            else:
+                reduced.append(impact_attenuation(clean, enhanced.float(), impact))
         self.model.train()
         segments = sum(len(batch["noisy"]) for batch in batches)
         before, after, reduced = torch.cat(before), torch.cat(after), torch.cat(reduced)
@@ -191,22 +198,26 @@ class Trainer:
             "si_sdr_noisy": before.mean().item(),
             "si_sdr_enhanced": after.mean().item(),
             "si_sdr_improvement": (after - before).mean().item(),
-            "impact_attenuation_db": reduced.nanmean().item(),
+            ("pause" if in_pause else "impact") + "_attenuation_db": reduced.nanmean().item(),
         }
 
-    def _validate_and_save(self, batches: list[dict], impact_batches: list[dict]) -> None:
-        """`best` follows the loss over both validation sets when the impact set is in use."""
+    def _validate_and_save(
+        self, batches: list[dict], impact_batches: list[dict], pause_batches: list[dict]
+    ) -> None:
+        """`best` follows the loss over every validation set in use, weighted by its size."""
         result = self.validate(batches)
         self.log.write("validation", self.step, **result)
-        loss = result["loss"]
-        if impact_batches:
-            impact = self.validate_impact(impact_batches)
-            self.log.write("impact_validation", self.step, **impact)
-            segments = sum(len(batch["noisy"]) for batch in batches)
-            impact_segments = sum(len(batch["noisy"]) for batch in impact_batches)
-            loss = (loss * segments + impact["loss"] * impact_segments) / (
-                segments + impact_segments
-            )
+        segments = sum(len(batch["noisy"]) for batch in batches)
+        total = result["loss"] * segments
+        for name, extra in (("impact", impact_batches), ("pause", pause_batches)):
+            if not extra:
+                continue
+            scores = self.validate_impact(extra, in_pause=name == "pause")
+            self.log.write(f"{name}_validation", self.step, **scores)
+            count = sum(len(batch["noisy"]) for batch in extra)
+            total += scores["loss"] * count
+            segments += count
+        loss = total / segments
         if loss < self.best:
             self.best = loss
             self._save("best")
@@ -220,13 +231,12 @@ class Trainer:
         validation = list(
             open_loader(source, split="val", **data | {"num_workers": validation_workers})
         )
-        impact_validation = []
+        impact_validation, pause_validation = [], []
         if data.get("impact") is not None:
-            impact_validation = list(
-                open_loader(
-                    source, split="val_impact", **data | {"num_workers": validation_workers}
-                )
-            )
+            extra = data | {"num_workers": validation_workers}
+            impact_validation = list(open_loader(source, split="val_impact", **extra))
+            if data["impact"].get("pause_chance"):
+                pause_validation = list(open_loader(source, split="val_pause", **extra))
         # A resumed run continues with mixes it has not seen yet.
         train = iter(
             open_loader(source, split="train", **data | {"seed": data["seed"] + self.step})
@@ -237,7 +247,7 @@ class Trainer:
             data=resolve_source(source),
             parameters=sum(p.numel() for p in self.model.parameters()),
         )
-        self._validate_and_save(validation, impact_validation)
+        self._validate_and_save(validation, impact_validation, pause_validation)
         self.model.train()
 
         started = window_start = time.perf_counter()
@@ -267,12 +277,12 @@ class Trainer:
                 window_start = time.perf_counter()
             if self.step % config["validate_every"] == 0:
                 paused = time.perf_counter()
-                self._validate_and_save(validation, impact_validation)
+                self._validate_and_save(validation, impact_validation, pause_validation)
                 window_start += time.perf_counter() - paused
             if max_minutes and time.perf_counter() - started > max_minutes * 60:
                 break
         if self.step % config["validate_every"]:
-            self._validate_and_save(validation, impact_validation)
+            self._validate_and_save(validation, impact_validation, pause_validation)
 
 
 def main() -> None:

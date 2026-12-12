@@ -27,6 +27,7 @@ from denoiser.model.metrics import (
     decibels,
     impact_attenuation,
     is_speech,
+    pause_attenuation,
     si_sdr,
     snr,
 )
@@ -148,6 +149,25 @@ def score_impact(model: Denoiser, options: dict) -> dict:
     }
 
 
+@torch.inference_mode()
+def score_pause(model: Denoiser, options: dict) -> dict:
+    """The `val_pause` set: how far impacts inside a pause of the speech are pushed down."""
+    device = next(model.parameters()).device
+    reduced, sdr = [], []
+    for batch in open_loader("real", split="val_pause", **options):
+        noisy, clean, impact = (batch[key].to(device) for key in ("noisy", "clean", "impact"))
+        enhanced = enhance_wave(model, noisy)
+        reduced += pause_attenuation(clean, noisy, enhanced, impact).tolist()
+        sdr += si_sdr(enhanced, clean).tolist()
+    measured = [value for value in reduced if not np.isnan(value)]
+    return {
+        "segments": len(reduced),
+        "si_sdr_enhanced": float(np.mean(sdr)),
+        "pause_attenuation_db": float(np.mean(measured)) if measured else None,
+        "pause_attenuation_segments": len(measured),
+    }
+
+
 def _impact_summary(rows: list[dict]) -> dict[str, float]:
     """`_summary`, with the attenuation averaged over the rows that have impact frames."""
     measured = [row["impact_attenuation_db"] for row in rows]
@@ -202,6 +222,7 @@ def main() -> None:
     }
     if data == "real":
         report["impact_over_speech"] = score_impact(model, options)
+        report["impact_in_pause"] = score_pause(model, validation)
     text = json.dumps(report, indent=2)
     print(text)
     if arguments.output:

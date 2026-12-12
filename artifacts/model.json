@@ -18,22 +18,22 @@
     "level_decay": 0.99,
     "overlap": 240
   },
-  "checkpoint": "runs/impact/best.pt",
-  "checkpoint_step": 44000,
+  "checkpoint": "runs/pause/best.pt",
+  "checkpoint_step": 14000,
   "vector_source": "real",
   "max_abs_errors": {
     "numpy_identity": 1.7881393432617188e-07,
     "torch_identity": 2.384185791015625e-07,
     "torch_vs_numpy_spectrum": 1.0289251804351807e-05,
     "torch_vs_numpy_wave": 2.980232238769531e-07,
-    "random_sequence_vs_frames": 9.5367431640625e-07,
-    "random_onnx_vs_torch": 8.344650268554688e-07,
-    "vector_sequence_vs_frames": 9.5367431640625e-07,
-    "vector_onnx_vs_torch": 6.258487701416016e-07
+    "random_sequence_vs_frames": 2.6226043701171875e-06,
+    "random_onnx_vs_torch": 1.430511474609375e-06,
+    "vector_sequence_vs_frames": 1.1920928955078125e-06,
+    "vector_onnx_vs_torch": 5.662441253662109e-07
   },
   "onnxruntime_single_thread": {
-    "median_ms": 0.3532,
-    "p10_ms": 0.3238,
-    "p99_ms": 0.3704
+    "median_ms": 0.3542,
+    "p10_ms": 0.3228,
+    "p99_ms": 0.3759
   }
 }
