@@ -27,8 +27,9 @@ Every option is in [runtime/README.md](runtime/README.md).
 | CPU of the live process | about 2% of one core |
 | Microphone to output device | 25 to 35 ms, 15 ms of it in the model; it varies with when the microphone was first opened |
 | Private memory | 11 MB |
-| SI-SDR on 280 held-out mixtures | 16.7 dB to 22.6 dB |
-| STOI on the same mixtures | 0.884 to 0.921 |
+| SI-SDR on 280 held-out mixtures | 16.7 dB to 22.4 dB |
+| Impact sounds removed during speech | 9.7 dB |
+| STOI on the same mixtures | 0.884 to 0.920 |
 
 Current numbers and their history are in `.perf/baselines.json`; `node .perf/bin/ratchet.mjs measure` followed by `check` re-measures them and fails when one gets worse.
 

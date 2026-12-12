@@ -151,9 +151,12 @@ def main() -> None:
     path = arguments.output / "model.onnx"
     write_onnx(model, path)
 
-    soundfile.write(
-        vectors / "noisy.wav", vector_input(arguments.source), SAMPLE_RATE, subtype="FLOAT"
-    )
+    # An existing input is kept: the validation set grows with new room recordings, and the
+    # committed vector must not change with them.
+    if not (vectors / "noisy.wav").exists():
+        soundfile.write(
+            vectors / "noisy.wav", vector_input(arguments.source), SAMPLE_RATE, subtype="FLOAT"
+        )
     noisy = read_mono(vectors / "noisy.wav")
     overlap = model.config.overlap
     errors = check_stft(noisy, overlap) | check_equivalence(model, path, noisy)
